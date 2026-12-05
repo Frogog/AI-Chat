@@ -2,8 +2,12 @@
 
 import json
 import uuid
+from datetime import datetime
 from pathlib import Path
 import re
+from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
+
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, StreamingResponse
@@ -14,8 +18,13 @@ from pydantic import BaseModel
 from fastapi import HTTPException
 
 from oauth import router as oauth_router
-from backend.mcp_client import get_gmail_tools
-from backend.mcp_client import call_gmail_tool
+from calendar_oauth import router as calendar_oauth_router
+from backend.mcp_client import (
+    get_gmail_tools,
+    call_gmail_tool,
+    get_calendar_tools,
+    call_calendar_tool,
+)
 
 
 # Настройки
@@ -27,7 +36,7 @@ MODEL_FILE = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
 MODEL_REPO = "bartowski/Qwen2.5-7B-Instruct-GGUF"
 MODEL_PATH = MODEL_DIR / MODEL_FILE
 
-N_CTX = 8192
+N_CTX = 32768
 N_GPU_LAYERS = -1
 N_THREADS = 8
 MAX_HISTORY = 20
@@ -112,26 +121,37 @@ def append_message(session_id, role, content):
         ]
 
 
-async def get_chat_tools():
-    all_tools = await get_gmail_tools()
+CHAT_TOOLS = []
 
-    # Пока разрешаем только чтение почты
-    allowed_tools = {
+
+async def load_chat_tools():
+    global CHAT_TOOLS
+
+    print("[MCP] Загружаем инструменты Gmail...")
+    gmail_tools = await get_gmail_tools()
+
+    print("[MCP] Загружаем инструменты Google Calendar...")
+    calendar_tools = await get_calendar_tools()
+
+    result = []
+
+    # Gmail — разрешаем только чтение
+    allowed_gmail_tools = {
         "search_threads",
         "get_thread",
         "get_message",
     }
 
-    result = []
+    for tool in gmail_tools:
+        name = tool["name"]
 
-    for tool in all_tools:
-        if tool["name"] not in allowed_tools:
+        if name not in allowed_gmail_tools:
             continue
 
         result.append({
             "type": "function",
             "function": {
-                "name": tool["name"],
+                "name": f"gmail_{name}",
                 "description": tool.get("description") or "",
                 "parameters": tool.get("inputSchema") or {
                     "type": "object",
@@ -140,7 +160,27 @@ async def get_chat_tools():
             },
         })
 
-    return result
+    # Google Calendar
+    for tool in calendar_tools:
+        name = tool["name"]
+
+        result.append({
+            "type": "function",
+            "function": {
+                "name": f"calendar_{name}",
+                "description": tool.get("description") or "",
+                "parameters": tool.get("inputSchema") or {
+                    "type": "object",
+                    "properties": {},
+                },
+            },
+        })
+
+    CHAT_TOOLS = result
+
+    print(f"[MCP] Всего загружено инструментов: {len(CHAT_TOOLS)}")
+
+    return CHAT_TOOLS
 
 
 def parse_tool_call(content: str):
@@ -165,12 +205,17 @@ def parse_tool_call(content: str):
 # FastAPI
 app = FastAPI(title="Local LLM Chat")
 app.include_router(oauth_router)
+app.include_router(calendar_oauth_router)
 
 app.mount(
     "/static",
     StaticFiles(directory=str(STATIC_DIR)),
     name="static",
 )
+
+@app.on_event("startup")
+async def startup_event():
+    await load_chat_tools()
 
 
 @app.get("/")
@@ -195,9 +240,34 @@ async def chat(request: Request):
 
     async def stream():
         history = get_history(session_id)
+        current_datetime = datetime.now(
+            timezone(timedelta(hours=5))
+        ).isoformat(timespec="seconds")
         full_response = ""
-        system_prompt = """
-        Ты — локальный AI-ассистент с доступом к Gmail через MCP.
+        system_prompt = f"""
+        
+        Ты — локальный AI-ассистент с доступом к Gmail и Google Calendar через MCP.
+        ТЕКУЩАЯ ДАТА И ВРЕМЯ: {current_datetime}
+        ОБЩИЕ ПРАВИЛА ОБЩЕНИЯ:
+
+        - Отвечай на обычные сообщения пользователя самостоятельно.
+        - Приветствия, благодарности, прощания и обычные вопросы
+          не требуют вызова инструментов.
+        - Используй Gmail MCP только когда пользователь просит
+          выполнить действие с электронной почтой.
+        - Используй Google Calendar MCP только когда пользователь
+          просит выполнить действие с календарём.
+        - Наличие доступных инструментов не означает, что их нужно вызывать.
+        - Не инициируй поиск событий или писем самостоятельно.
+        - Не задавай вопросы о часовом поясе, если пользователь
+          не просит выполнить действие, для которого это необходимо.
+  
+        ВАЖНО:
+        - Всегда ориентируйся на указанную текущую дату.
+        - Никогда не используй даты из прошлого как текущие.
+        - Если пользователь просит ближайшие события, ищи события начиная с текущего момента.
+        - Для Google Calendar передавай даты в формате ISO 8601.
+        - Не придумывай даты и не используй 2023 год без прямой просьбы пользователя.
 
         ПРАВИЛА РАБОТЫ С ПОЧТОЙ:
 
@@ -251,20 +321,83 @@ async def chat(request: Request):
         
         14. Вызывай get_message только для реального messageId,
             полученного из результата поиска.
+       
+            
+            
+        ПРАВИЛА РАБОТЫ С GOOGLE CALENDAR:
+
+        1. Для просмотра списка календарей используй calendar_list_calendars.
+        
+        2. Для просмотра событий за определённый период используй calendar_list_events.
+        
+        3. Для поиска событий по теме или ключевым словам
+           используй calendar_search_events.
+        
+        4. Если пользователь спрашивает о конкретном событии,
+           сначала найди его через calendar_list_events
+           или calendar_search_events, затем при необходимости
+           используй calendar_get_event.
+        
+        5. Для создания встречи используй calendar_create_event.
+           Обязательно укажи summary, startTime и endTime.
+        
+        6. Не придумывай дату, время, участников или название встречи.
+           Если обязательных данных не хватает, задай пользователю вопрос.
+        
+        7. Для изменения существующей встречи используй
+           calendar_update_event. Передавай реальный eventId,
+           полученный из результатов поиска или просмотра.
+        
+        8. Для удаления встречи используй calendar_delete_event.
+           Перед удалением обязательно получи явное подтверждение пользователя.
+        
+        9. Для ответа на приглашение используй calendar_respond_to_event.
+        
+        10. Для подбора свободного времени используй calendar_suggest_time.
+            Не выдумывай доступность участников.
+        
+        11. Не утверждай, что событие создано, изменено или удалено,
+            пока MCP не вернул успешный результат.
+        
+        12. Не путай поиск событий и просмотр событий:
+            для поиска по теме используй calendar_search_events,
+            для просмотра по датам — calendar_list_events.
+        
+        13. Используй только реальные eventId из ответов Calendar MCP.    
+        
+        ВАЖНО: ПРАВИЛА ДАТ И ВРЕМЕНИ GOOGLE CALENDAR
+
+        - Для calendar_list_events обязательно передавай startTime и endTime в формате ISO 8601.
+        - Никогда не передавай слова "now", "today", "tomorrow" вместо даты.
+        - Если пользователь просит события на ближайшие 7 дней, вычисли текущую дату и время и сформируй startTime и endTime в ISO 8601.
+        - Указывай часовой пояс и смещение UTC.
+        - Если точное текущее время неизвестно, не выдумывай его.
         """
 
-        history.insert(0, {
-            "role": "system",
-            "content": system_prompt
-        })
+        history = [
+          {"role": "system", "content": system_prompt}
+        ] + [
+          message
+          for message in history
+          if message["role"] != "system"
+        ]
 
         # Получаем доступные инструменты MCP
-        tools = await get_chat_tools()
+        tools = CHAT_TOOLS
 
         allowed_tools = {
-            "search_threads",
-            "get_thread",
-            "get_message",
+            "gmail_search_threads",
+            "gmail_get_thread",
+            "gmail_get_message",
+            "calendar_list_events",
+            "calendar_get_event",
+            "calendar_list_calendars",
+            "calendar_suggest_time",
+            "calendar_create_event",
+            "calendar_update_event",
+            "calendar_delete_event",
+            "calendar_respond_to_event",
+            "calendar_search_events",
         }
 
         # Максимальное количество вызовов инструментов
@@ -285,6 +418,12 @@ async def chat(request: Request):
             )
 
             assistant_message = completion["choices"][0]["message"]
+            print("[AI] RAW MESSAGE:")
+            print(json.dumps(
+                assistant_message,
+                ensure_ascii=False,
+                indent=2
+            ))
             content = assistant_message.get("content") or ""
 
             # Проверяем наличие вызова MCP
@@ -335,10 +474,24 @@ async def chat(request: Request):
 
             # Выполняем инструмент MCP
             try:
-                tool_result = await call_gmail_tool(
-                    tool_name,
-                    arguments
-                )
+                if tool_name.startswith("gmail_"):
+                    original_tool_name = tool_name[len("gmail_"):]
+
+                    tool_result = await call_gmail_tool(
+                        original_tool_name,
+                        arguments
+                    )
+
+                elif tool_name.startswith("calendar_"):
+                    original_tool_name = tool_name[len("calendar_"):]
+
+                    tool_result = await call_calendar_tool(
+                        original_tool_name,
+                        arguments
+                    )
+
+                else:
+                    raise ValueError(f"Неизвестный MCP-инструмент: {tool_name}")
 
             except Exception as e:
                 print(f"[MCP ERROR] {e}")
