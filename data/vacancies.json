@@ -1,0 +1,25 @@
+{
+  "vacancies": [
+    {
+      "id": 1,
+      "title": "Python-разработчик",
+      "department": "Разработка",
+      "status": "active",
+      "created_at": "2026-12-01"
+    },
+    {
+      "id": 2,
+      "title": "HR-менеджер",
+      "department": "HR",
+      "status": "active",
+      "created_at": "2026-12-03"
+    },
+    {
+      "id": 3,
+      "title": "UX/UI-дизайнер",
+      "department": "Дизайн",
+      "status": "closed",
+      "created_at": "2026-11-15"
+    }
+  ]
+}
