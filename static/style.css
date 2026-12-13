@@ -21,10 +21,14 @@ button,
 input,
 textarea {
     font: inherit;
+    height: 43px;
 }
 
 button {
     cursor: pointer;
+    height: 43px;
+    padding: 0 18px;
+    white-space: nowrap;
 }
 
 
@@ -325,6 +329,35 @@ button {
     white-space: nowrap;
 }
 
+.status-not-viewed {
+    background: #f0f0f4;
+    color: #858596;
+}
+
+.status-resume-review {
+    background: #e5f2ff;
+    color: #3478b9;
+}
+
+.status-interview {
+    background: #f0eaff;
+    color: #7952bd;
+}
+
+.status-offer {
+    background: #fff1df;
+    color: #c27a20;
+}
+
+.status-accepted {
+    background: #e8f7ef;
+    color: #27945b;
+}
+
+.status-rejected {
+    background: #fdebed;
+    color: #c34d5a;
+}
 
 /* ========================================
    10. ЧАТ
@@ -362,7 +395,7 @@ button {
 
 .chat-input-container {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 12px;
     padding: 16px;
     background: white;
@@ -375,8 +408,9 @@ button {
     flex: 1;
     resize: vertical;
     min-height: 43px;
+    height: 43px;
     max-height: 130px;
-    padding: 12px;
+    padding: 11px 12px;
     border: 1px solid #e5e5ee;
     border-radius: 9px;
     outline: none;
@@ -392,7 +426,9 @@ button {
     color: white;
     border: none;
     border-radius: 9px;
-    padding: 13px 18px;
+    height: 43px;
+    padding: 0 18px;
+    white-space: nowrap;
     font-size: 13px;
     font-weight: 600;
     transition: background 0.2s;
@@ -548,4 +584,75 @@ button {
     .message-bubble {
         max-width: 88%;
     }
+}
+
+.message-channel {
+    min-width: 115px;
+    height: 42px;
+    padding: 0 10px;
+    border: 1px solid #dfe1e7;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #333344;
+    font-size: 13px;
+    outline: none;
+    cursor: pointer;
+}
+
+.message-channel:focus {
+    border-color: #7771e8;
+}
+
+@media (max-width: 600px) {
+    .message-channel {
+        min-width: 100%;
+        height: 40px;
+    }
+}
+
+.chat-status-select {
+    margin-top: 5px;
+    padding: 5px 10px;
+    border: 1px solid #e5e5ee;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    outline: none;
+    background: #f0f0f4;
+    color: #858596;
+}
+
+.chat-status-select:focus {
+    border-color: #8c7be5;
+}
+
+.chat-status-select.status-not-viewed {
+    background: #f0f0f4;
+    color: #858596;
+}
+
+.chat-status-select.status-resume-review {
+    background: #e5f2ff;
+    color: #3478b9;
+}
+
+.chat-status-select.status-interview {
+    background: #f0eaff;
+    color: #7952bd;
+}
+
+.chat-status-select.status-offer {
+    background: #fff1df;
+    color: #c27a20;
+}
+
+.chat-status-select.status-accepted {
+    background: #e8f7ef;
+    color: #27945b;
+}
+
+.chat-status-select.status-rejected {
+    background: #fdebed;
+    color: #c34d5a;
 }

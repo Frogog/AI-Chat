@@ -80,7 +80,14 @@
                 <div class="chat-header">
                     <div>
                         <h2 id="chatCandidateName">Имя кандидата</h2>
-                        <p id="chatCandidateStatus"></p>
+                        <select id="chatCandidateStatus" class="chat-status-select">
+                            <option value="not_viewed">Не просмотрен</option>
+                            <option value="resume_review">Рассмотрение резюме</option>
+                            <option value="interview">Собеседование</option>
+                            <option value="offer">Оффер</option>
+                            <option value="accepted">Принят</option>
+                            <option value="rejected">Отказ</option>
+                        </select>
                     </div>
                 </div>
 
@@ -88,6 +95,11 @@
                 </div>
 
                 <div class="chat-input-container">
+                    <select id="messageChannel" class="message-channel">
+                        <option value="telegram">Telegram</option>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="email">Email</option>
+                    </select>
                     <textarea
                         id="messageInput"
                         placeholder="Введите сообщение..."

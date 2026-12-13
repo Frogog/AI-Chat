@@ -23,6 +23,8 @@ const candidatesScreen = document.getElementById("candidatesScreen");
 const chatScreen = document.getElementById("chatScreen");
 
 const messagesList = document.getElementById("messages");
+const messageInput = document.getElementById("messageInput");
+const sendMessageBtn = document.getElementById("sendMessageBtn");
 
 const vacanciesList = document.getElementById("vacanciesList");
 const vacancySearch = document.getElementById("vacancySearch");
@@ -34,7 +36,8 @@ const candidatesSubtitle = document.getElementById("candidatesSubtitle");
 const backToVacancies = document.getElementById("backToVacancies");
 const backToCandidates = document.getElementById("backToCandidates");
 
-
+const messageChannel = document.getElementById("messageChannel");
+const chatCandidateStatus = document.getElementById("chatCandidateStatus");
 // ========================================
 // 3. СТАТУСЫ
 // ========================================
@@ -46,6 +49,15 @@ const candidateStatuses = {
     offer: "Оффер",
     accepted: "Принят",
     rejected: "Отказ"
+};
+
+const candidateStatusClasses = {
+    not_viewed: "status-not-viewed",
+    resume_review: "status-resume-review",
+    interview: "status-interview",
+    offer: "status-offer",
+    accepted: "status-accepted",
+    rejected: "status-rejected"
 };
 
 
@@ -199,6 +211,8 @@ async function openVacancy(vacancy) {
 // ========================================
 
 async function loadCandidates(vacancyId) {
+    console.log("1. Запуск loadCandidates:", vacancyId);
+
     candidatesList.innerHTML = `
         <div class="loading-state">
             Загрузка кандидатов...
@@ -210,23 +224,30 @@ async function loadCandidates(vacancyId) {
             `/api/vacancies/${encodeURIComponent(vacancyId)}/candidates`
         );
 
+        console.log("2. HTTP статус:", response.status);
+
+        const data = await response.json();
+
+        console.log("3. Данные API:", data);
+
         if (!response.ok) {
             throw new Error(`Ошибка сервера: ${response.status}`);
         }
 
-
-        const data = await response.json();
         state.candidates = data.candidates || [];
 
+        console.log("4. Количество кандидатов:", state.candidates.length);
 
         renderCandidates(state.candidates);
+
+        console.log("5. renderCandidates выполнена");
 
     } catch (error) {
         console.error("Ошибка загрузки кандидатов:", error);
 
         candidatesList.innerHTML = `
             <div class="error-state">
-                Не удалось загрузить кандидатов.
+                Ошибка: ${escapeHTML(error.message)}
             </div>
         `;
     }
@@ -255,6 +276,8 @@ function renderCandidates(candidates) {
 
         const statusText =
             candidateStatuses[candidate.status] || candidate.status;
+        const statusClass =
+            candidateStatusClasses[candidate.status] || "";
 
         card.innerHTML = `
             <div>
@@ -267,7 +290,7 @@ function renderCandidates(candidates) {
                 </div>
             </div>
 
-            <span class="candidate-status">
+            <span class="candidate-status ${statusClass}">
                 ${escapeHTML(statusText)}
             </span>
         `;
@@ -292,19 +315,107 @@ async function openCandidate(candidate) {
     const chatCandidateName =
         document.getElementById("chatCandidateName");
 
-    const chatCandidateStatus =
-        document.getElementById("chatCandidateStatus");
-
     chatCandidateName.textContent = candidate.name;
 
-    chatCandidateStatus.textContent =
-        candidateStatuses[candidate.status] || candidate.status;
+    chatCandidateStatus.value = candidate.status;
+    updateChatStatusStyle();
 
     showScreen(chatScreen);
 
     await loadMessages(candidate.id);
 }
 
+// ========================================
+// ИЗМЕНЕНИЕ СТАТУСА КАНДИДАТА
+// ========================================
+
+function updateChatStatusStyle() {
+    const status = chatCandidateStatus.value;
+
+    // Убираем старый цветовой класс
+    Object.values(candidateStatusClasses).forEach(className => {
+        chatCandidateStatus.classList.remove(className);
+    });
+
+    // Добавляем цвет выбранного статуса
+    const newClass = candidateStatusClasses[status];
+
+    if (newClass) {
+        chatCandidateStatus.classList.add(newClass);
+    }
+}
+
+async function updateCandidateStatus() {
+    if (!state.selectedCandidate) {
+        return;
+    }
+
+    const candidate = state.selectedCandidate;
+    const previousStatus = candidate.status;
+    const newStatus = chatCandidateStatus.value;
+
+    if (newStatus === previousStatus) {
+        updateChatStatusStyle();
+        return;
+    }
+
+    chatCandidateStatus.disabled = true;
+
+    try {
+        const response = await fetch(
+            `/api/candidates/${encodeURIComponent(candidate.id)}/status`,
+            {
+                method: "PATCH",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    status: newStatus
+                })
+            }
+        );
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        // Обновляем выбранного кандидата
+        candidate.status = newStatus;
+
+        // Обновляем кандидата в общем списке
+        const candidateInList = state.candidates.find(
+            item => item.id === candidate.id
+        );
+
+        if (candidateInList) {
+            candidateInList.status = newStatus;
+        }
+
+        updateChatStatusStyle();
+
+        // Обновляем список, чтобы там тоже отображался новый статус
+        renderCandidates(state.candidates);
+
+    } catch (error) {
+        console.error("Ошибка изменения статуса:", error);
+
+        // Возвращаем прежнее значение
+        chatCandidateStatus.value = previousStatus;
+        updateChatStatusStyle();
+
+        alert(
+            "Не удалось изменить статус кандидата.\n" +
+            error.message
+        );
+
+    } finally {
+        chatCandidateStatus.disabled = false;
+    }
+}
 
 async function loadMessages(candidateId) {
     messagesList.innerHTML = `
@@ -325,7 +436,7 @@ async function loadMessages(candidateId) {
         const data = await response.json();
 
         state.messages = data.messages || [];
-
+        setDefaultMessageChannel();
         renderMessages(state.messages);
 
     } catch (error) {
@@ -381,7 +492,78 @@ function renderMessages(messages) {
     messagesList.scrollTop = messagesList.scrollHeight;
 }
 
+// ========================================
+// ОТПРАВКА СООБЩЕНИЯ HR
+// ========================================
 
+async function sendMessage() {
+    const content = messageInput.value.trim();
+
+    if (!content) {
+        return;
+    }
+
+    if (!state.selectedCandidate) {
+        alert("Сначала выберите кандидата.");
+        return;
+    }
+
+    // Определяем канал по последнему сообщению переписки
+    const channel = messageChannel.value;
+
+    const candidateId = state.selectedCandidate.id;
+
+    sendMessageBtn.disabled = true;
+    sendMessageBtn.textContent = "Сохранение...";
+
+    try {
+        const response = await fetch(
+            `/api/candidates/${encodeURIComponent(candidateId)}/messages`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    content: content,
+                    channel: channel
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        if (!data.message) {
+            throw new Error("Сервер не вернул сохранённое сообщение.");
+        }
+
+        // Добавляем сохранённое сообщение в историю
+        state.messages.push(data.message);
+
+        // Перерисовываем чат
+        renderMessages(state.messages);
+
+        // Очищаем поле только после успешного сохранения
+        messageInput.value = "";
+
+    } catch (error) {
+        console.error("Ошибка отправки сообщения:", error);
+
+        alert(
+            "Не удалось сохранить сообщение.\n" +
+            error.message
+        );
+    } finally {
+        sendMessageBtn.disabled = false;
+        sendMessageBtn.textContent = "Отправить";
+    }
+}
 
 // ========================================
 // 12. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
@@ -410,6 +592,15 @@ function escapeHTML(value) {
     })[char]);
 }
 
+// ========================================
+// ОТПРАВКА СООБЩЕНИЙ
+// ========================================
+
+sendMessageBtn.addEventListener("click", sendMessage);
+chatCandidateStatus.addEventListener(
+    "change",
+    updateCandidateStatus
+);
 
 // ========================================
 // 13. КНОПКИ НАЗАД
@@ -440,6 +631,29 @@ async function initApp() {
     await loadVacancies();
 
     console.log("[AI0Chat] Приложение запущено.");
+}
+
+function setDefaultMessageChannel() {
+    const sortedMessages = [...state.messages].sort(
+        (a, b) => new Date(a.sent_at) - new Date(b.sent_at)
+    );
+
+    const lastMessage = sortedMessages[sortedMessages.length - 1];
+
+    const availableChannels = [
+        "telegram",
+        "whatsapp",
+        "email"
+    ];
+
+    if (
+        lastMessage &&
+        availableChannels.includes(lastMessage.channel)
+    ) {
+        messageChannel.value = lastMessage.channel;
+    } else {
+        messageChannel.value = "telegram";
+    }
 }
 
 initApp();
