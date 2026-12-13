@@ -38,6 +38,26 @@ const backToCandidates = document.getElementById("backToCandidates");
 
 const messageChannel = document.getElementById("messageChannel");
 const chatCandidateStatus = document.getElementById("chatCandidateStatus");
+// Защита от устаревших ответов Qwen
+let generationRequestId = 0;
+
+function setGenerating(isGenerating) {
+    messageInput.disabled = isGenerating;
+    sendMessageBtn.disabled = isGenerating;
+
+    const inputFrame = document.getElementById("messageInputFrame");
+
+    if (inputFrame) {
+        inputFrame.classList.toggle("generating", isGenerating);
+    }
+
+    if (isGenerating) {
+        messageInput.placeholder = "Qwen генерирует ответ...";
+    } else {
+        messageInput.placeholder = "Напишите сообщение...";
+    }
+}
+
 // ========================================
 // 3. СТАТУСЫ
 // ========================================
@@ -310,6 +330,15 @@ function renderCandidates(candidates) {
 
 
 async function openCandidate(candidate) {
+    // Отменяем возможность применить результат старой генерации
+    generationRequestId++;
+
+    // Очищаем старый черновик
+    messageInput.value = "";
+
+    // Возвращаем поле ввода в обычное состояние
+    setGenerating(false);
+
     state.selectedCandidate = candidate;
 
     const chatCandidateName =
@@ -319,6 +348,13 @@ async function openCandidate(candidate) {
 
     chatCandidateStatus.value = candidate.status;
     updateChatStatusStyle();
+
+    // Сразу очищаем старую переписку
+    messagesList.innerHTML = `
+        <div class="loading-state">
+            Загрузка переписки...
+        </div>
+    `;
 
     showScreen(chatScreen);
 
@@ -435,9 +471,21 @@ async function loadMessages(candidateId) {
 
         const data = await response.json();
 
+        // Проверяем, что кандидат всё ещё открыт
+        if (
+            !state.selectedCandidate ||
+            state.selectedCandidate.id !== candidateId
+        ) {
+            return;
+        }
+
         state.messages = data.messages || [];
+
         setDefaultMessageChannel();
         renderMessages(state.messages);
+
+        // После загрузки истории запускаем Qwen
+        generateCandidateReply(candidateId);
 
     } catch (error) {
         console.error("Ошибка загрузки сообщений:", error);
@@ -450,6 +498,101 @@ async function loadMessages(candidateId) {
     }
 }
 
+// ========================================
+// ГЕНЕРАЦИЯ ОТВЕТА QWEN
+// ========================================
+
+async function generateCandidateReply(candidateId) {
+
+    // Проверяем последнее сообщение
+    const sortedMessages = [...state.messages].sort(
+        (a, b) => new Date(a.sent_at) - new Date(b.sent_at)
+    );
+
+    const lastMessage = sortedMessages[sortedMessages.length - 1];
+
+    // Если последнее сообщение от HR — ничего не генерируем
+    if (!lastMessage || lastMessage.sender !== "candidate") {
+        return;
+    }
+
+    const requestId = ++generationRequestId;
+
+    // Показываем, что Qwen работает
+    messageInput.value = "";
+    setGenerating(true);
+
+    try {
+        const response = await fetch(
+            `/api/candidates/${encodeURIComponent(candidateId)}/generate-reply`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                }
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        // Проверяем, что запрос всё ещё актуален
+        if (requestId !== generationRequestId) {
+            return;
+        }
+
+        // Проверяем, что открыт тот же кандидат
+        if (
+            !state.selectedCandidate ||
+            state.selectedCandidate.id !== candidateId
+        ) {
+            return;
+        }
+
+        // Если генерация пропущена — ничего не делаем
+        if (data.status !== "generated" || !data.reply) {
+            return;
+        }
+
+        // Проверяем, что последнее сообщение не изменилось
+        const currentMessages = [...state.messages].sort(
+            (a, b) => new Date(a.sent_at) - new Date(b.sent_at)
+        );
+
+        const currentLastMessage =
+            currentMessages[currentMessages.length - 1];
+
+        if (
+            !currentLastMessage ||
+            currentLastMessage.id !== lastMessage.id ||
+            currentLastMessage.sender !== "candidate"
+        ) {
+            return;
+        }
+
+        // Помещаем новый черновик в поле ввода
+        messageInput.value = data.reply;
+
+        console.log("[Qwen] Черновик успешно сгенерирован.");
+
+    } catch (error) {
+        console.error("[Qwen] Ошибка генерации:", error);
+    }finally {
+    // Не меняем состояние, если уже открыт другой кандидат
+        if (
+            requestId === generationRequestId &&
+            state.selectedCandidate &&
+            state.selectedCandidate.id === candidateId
+        ) {
+            setGenerating(false);
+        }
+    }
+}
 
 
 function renderMessages(messages) {
@@ -512,6 +655,7 @@ async function sendMessage() {
     const channel = messageChannel.value;
 
     const candidateId = state.selectedCandidate.id;
+    generationRequestId++;
 
     sendMessageBtn.disabled = true;
     sendMessageBtn.textContent = "Сохранение...";
