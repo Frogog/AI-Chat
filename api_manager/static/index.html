@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Локальный чат с LLM</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="chat-container">
+    <header class="chat-header">
+        <div class="header-info">
+            <span class="status-dot"></span>
+            <span>Локальный чат · Qwen2.5 7B</span>
+        </div>
+        <button id="clearBtn" title="Очистить историю">Очистить</button>
+    </header>
+
+    <main class="messages" id="messages">
+        <div class="welcome">
+            <h2>Привет! 👋</h2>
+            <p>Я локальная модель Qwen2.5 7B. Задайте любой вопрос — я отвечу.</p>
+        </div>
+    </main>
+
+    <footer class="input-area">
+        <textarea
+            id="input"
+            rows="1"
+            placeholder="Введите сообщение... (Enter — отправить, Shift+Enter — новая строка)"
+        ></textarea>
+        <button id="sendBtn" title="Отправить">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                <path d="M2 21L23 12L2 3V10L17 12L2 14V21Z" fill="currentColor"/>
+            </svg>
+        </button>
+    </footer>
+</div>
+<script src="/static/script.js"></script>
+</body>
+</html>
