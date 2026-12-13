@@ -42,6 +42,25 @@ SYSTEM_PROMPT = (
     "вежливо и по делу. Если не знаешь ответ — честно признайся."
 )
 
+HR_SYSTEM_PROMPT = """
+Ты — AI-помощник HR-менеджера компании.
+
+Твоя задача — помогать HR вести переписку с кандидатами.
+
+Правила:
+1. Отвечай на русском языке.
+2. Пиши естественно, вежливо и профессионально.
+3. Учитывай всю историю переписки.
+4. Отвечай на все новые сообщения кандидата одним общим сообщением.
+5. Не повторяй вопросы, на которые кандидат уже ответил.
+6. Не придумывай информацию о компании, вакансии, зарплате,
+   условиях работы и этапах отбора.
+7. Если информации недостаточно, задай кандидату уточняющий вопрос.
+8. Не используй приветствие в каждом сообщении без необходимости.
+9. Возвращай только текст сообщения кандидату.
+10. Не добавляй пояснения о своей работе и не используй Markdown.
+"""
+
 CANDIDATE_STATUSES = {
     "not_viewed",
     "resume_review",
@@ -484,6 +503,132 @@ async def update_candidate_status(
         "candidate": candidate,
     }
 
+# ============================================================
+# 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
+# ============================================================
+
+@app.post("/api/candidates/{candidate_id}/generate-reply")
+async def generate_candidate_reply(candidate_id: int):
+
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    candidate = find_candidate(candidates, candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    vacancies = read_collection(
+        VACANCIES_FILE,
+        "vacancies",
+    )
+
+    vacancy = next(
+        (
+            item
+            for item in vacancies
+            if item["id"] == candidate["vacancy_id"]
+        ),
+        None,
+    )
+
+    messages = read_collection(
+        MESSAGES_FILE,
+        "messages",
+    )
+
+    history = [
+        message
+        for message in messages
+        if message["candidate_id"] == candidate_id
+    ]
+
+    history.sort(key=lambda message: message["sent_at"])
+
+    if not history:
+        raise HTTPException(
+            status_code=400,
+            detail="История переписки пуста",
+        )
+
+    if history[-1]["sender"] != "candidate":
+        return {
+            "status": "skipped",
+            "reason": "Последнее сообщение отправлено HR",
+            "reply": None,
+        }
+
+    # Формируем контекст переписки.
+    chat_history = []
+
+    for message in history[-MAX_HISTORY:]:
+        role = (
+            "assistant"
+            if message["sender"] == "hr"
+            else "user"
+        )
+
+        chat_history.append({
+            "role": role,
+            "content": message["content"],
+        })
+
+    vacancy_context = ""
+
+    if vacancy:
+        vacancy_context = (
+            f"\nНазвание вакансии: {vacancy.get('title', 'Не указано')}"
+            f"\nОтдел: {vacancy.get('department', 'Не указан')}"
+        )
+
+    candidate_context = (
+        f"Имя кандидата: {candidate['name']}"
+        f"{vacancy_context}"
+    )
+
+    prompt = [
+        {
+            "role": "system",
+            "content": HR_SYSTEM_PROMPT
+            + "\n\nИнформация о кандидате:\n"
+            + candidate_context,
+        },
+        *chat_history,
+    ]
+
+    try:
+        completion = LLM.create_chat_completion(
+            messages=prompt,
+            temperature=0.7,
+            top_p=0.9,
+            max_tokens=700,
+        )
+
+        reply = (
+            completion["choices"][0]["message"]["content"]
+            .strip()
+        )
+
+        if not reply:
+            raise RuntimeError("Модель вернула пустой ответ")
+
+        return {
+            "status": "generated",
+            "reply": reply,
+        }
+
+    except Exception as error:
+        print(f"[ERROR] Ошибка генерации ответа: {error}")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Не удалось сгенерировать ответ Qwen",
+        )
 
 # ============================================================
 # 12. СТАРЫЙ ТЕСТОВЫЙ ЧАТ С QWEN
