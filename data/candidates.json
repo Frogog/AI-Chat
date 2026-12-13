@@ -1,0 +1,84 @@
+{
+    "candidates": [
+        {
+            "id": 101,
+            "vacancy_id": 1,
+            "name": "Александр Козлов",
+            "status": "not_viewed",
+            "applied_at": "2026-12-12",
+            "last_message_at": "2026-12-13T17:59:37Z"
+        },
+        {
+            "id": 102,
+            "vacancy_id": 1,
+            "name": "Мария Иванова",
+            "status": "resume_review",
+            "applied_at": "2026-12-09",
+            "last_message_at": "2026-12-12T14:30:00"
+        },
+        {
+            "id": 103,
+            "vacancy_id": 1,
+            "name": "Дмитрий Смирнов",
+            "status": "interview",
+            "applied_at": "2026-12-05",
+            "last_message_at": "2026-12-11T16:45:00"
+        },
+        {
+            "id": 104,
+            "vacancy_id": 1,
+            "name": "Екатерина Волкова",
+            "status": "offer",
+            "applied_at": "2026-12-02",
+            "last_message_at": "2026-12-12T09:20:00"
+        },
+        {
+            "id": 201,
+            "vacancy_id": 2,
+            "name": "Ольга Морозова",
+            "status": "not_viewed",
+            "applied_at": "2026-12-13",
+            "last_message_at": "2026-12-13T08:40:00"
+        },
+        {
+            "id": 202,
+            "vacancy_id": 2,
+            "name": "Илья Новиков",
+            "status": "resume_review",
+            "applied_at": "2026-12-08",
+            "last_message_at": "2026-12-10T12:05:00"
+        },
+        {
+            "id": 203,
+            "vacancy_id": 2,
+            "name": "Наталья Соколова",
+            "status": "rejected",
+            "applied_at": "2026-12-04",
+            "last_message_at": "2026-12-09T17:10:00"
+        },
+        {
+            "id": 301,
+            "vacancy_id": 3,
+            "name": "Артём Беляев",
+            "status": "accepted",
+            "applied_at": "2026-11-18",
+            "last_message_at": "2026-12-01T11:00:00"
+        },
+        {
+            "id": 302,
+            "vacancy_id": 3,
+            "name": "София Орлова",
+            "status": "rejected",
+            "applied_at": "2026-11-20",
+            "last_message_at": "2026-11-28T15:25:00"
+        },
+        {
+            "id": 303,
+            "vacancy_id": 3,
+            "name": "Максим Фёдоров",
+            "status": "interview",
+            "applied_at": "2026-11-22",
+            "last_message_at": "2026-11-29T13:15:00"
+        }
+    ]
+}

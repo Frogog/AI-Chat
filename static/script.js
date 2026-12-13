@@ -1,210 +1,445 @@
+
 "use strict";
 
-// Элементы
-const messagesEl = document.getElementById("messages");
-const inputEl = document.getElementById("input");
-const sendBtn = document.getElementById("sendBtn");
-const clearBtn = document.getElementById("clearBtn");
+// ========================================
+// 1. СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+// ========================================
 
-if (!messagesEl || !inputEl || !sendBtn || !clearBtn) {
-    console.error("Не найдены элементы чата. Проверьте ID в index.html.");
-} else {
-    // Сессия
-    const SESSION_ID = getSessionId();
-    let isGenerating = false;
+const state = {
+    vacancies: [],
+    candidates: [],
+    messages: [],
+    selectedVacancy: null,
+    selectedCandidate: null
+};
 
-    function getSessionId() {
-        let id = localStorage.getItem("chat_session_id");
 
-        if (!id) {
-            id = "sess_" + Math.random().toString(36).slice(2, 12);
-            localStorage.setItem("chat_session_id", id);
+// ========================================
+// 2. ЭЛЕМЕНТЫ ИНТЕРФЕЙСА
+// ========================================
+
+const vacanciesScreen = document.getElementById("vacanciesScreen");
+const candidatesScreen = document.getElementById("candidatesScreen");
+const chatScreen = document.getElementById("chatScreen");
+
+const messagesList = document.getElementById("messages");
+
+const vacanciesList = document.getElementById("vacanciesList");
+const vacancySearch = document.getElementById("vacancySearch");
+
+const candidatesList = document.getElementById("candidatesList");
+const candidatesTitle = document.getElementById("candidatesTitle");
+const candidatesSubtitle = document.getElementById("candidatesSubtitle");
+
+const backToVacancies = document.getElementById("backToVacancies");
+const backToCandidates = document.getElementById("backToCandidates");
+
+
+// ========================================
+// 3. СТАТУСЫ
+// ========================================
+
+const candidateStatuses = {
+    not_viewed: "Не просмотрен",
+    resume_review: "Рассмотрение резюме",
+    interview: "Собеседование",
+    offer: "Оффер",
+    accepted: "Принят",
+    rejected: "Отказ"
+};
+
+
+// ========================================
+// 4. ПЕРЕКЛЮЧЕНИЕ ЭКРАНОВ
+// ========================================
+
+function showScreen(screen) {
+    document.querySelectorAll(".screen").forEach(element => {
+        element.classList.remove("active");
+    });
+
+    screen.classList.add("active");
+}
+
+
+// ========================================
+// 5. ЗАГРУЗКА ВАКАНСИЙ
+// ========================================
+
+async function loadVacancies() {
+    vacanciesList.innerHTML = `
+        <div class="loading-state">
+            Загрузка вакансий...
+        </div>
+    `;
+
+    try {
+        const response = await fetch("/api/vacancies");
+
+        if (!response.ok) {
+            throw new Error(`Ошибка сервера: ${response.status}`);
         }
 
-        return id;
-    }
 
-    // Утилиты
-    function scrollToBottom() {
-        messagesEl.scrollTop = messagesEl.scrollHeight;
-    }
+        const data = await response.json();
+        state.vacancies = data.vacancies || [];
 
-    function removeWelcome() {
-        messagesEl.querySelector(".welcome")?.remove();
-    }
 
-    function addMessage(text, role) {
-        removeWelcome();
+        renderVacancies(state.vacancies);
 
-        const message = document.createElement("div");
-        message.className = `message ${role}`;
-        message.textContent = text;
+    } catch (error) {
+        console.error("Ошибка загрузки вакансий:", error);
 
-        messagesEl.appendChild(message);
-        scrollToBottom();
-
-        return message;
-    }
-
-    function autoResize() {
-        inputEl.style.height = "auto";
-        inputEl.style.height = `${Math.min(inputEl.scrollHeight, 160)}px`;
-    }
-
-    function setLoading(loading) {
-        isGenerating = loading;
-        sendBtn.disabled = loading;
-    }
-
-    // Отправка сообщения
-    async function sendMessage() {
-        const text = inputEl.value.trim();
-
-        if (!text || isGenerating) return;
-
-        setLoading(true);
-        inputEl.value = "";
-        autoResize();
-
-        addMessage(text, "user");
-
-        const assistantMessage = addMessage("", "assistant");
-
-        assistantMessage.innerHTML =
-    '<div class="typing-indicator"><span></span><span></span><span></span></div>';
-
-        let fullText = "";
-        let isFirstToken = true;
-
-        try {
-            const response = await fetch("/chat", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    session_id: SESSION_ID,
-                    message: text
-                })
-            });
-
-            if (!response.ok) {
-                throw new Error(`HTTP ${response.status}`);
-            }
-
-            const reader = response.body.getReader();
-            const decoder = new TextDecoder();
-            let buffer = "";
-
-            while (true) {
-                const { done, value } = await reader.read();
-
-                if (done) break;
-
-                buffer += decoder.decode(value, { stream: true });
-
-                const lines = buffer.split("\n");
-                buffer = lines.pop();
-
-                for (const line of lines) {
-                    if (!line.startsWith("data: ")) continue;
-
-                    const payload = line.slice(6);
-
-                    if (payload === "[DONE]") continue;
-
-                    try {
-                        const { token } = JSON.parse(payload);
-
-                        if (!token) continue;
-
-                        if (isFirstToken) {
-                            assistantMessage.innerHTML = "";
-                            isFirstToken = false;
-                        }
-
-                        fullText += token;
-                        assistantMessage.textContent = fullText;
-
-                        scrollToBottom();
-
-                    } catch {
-                        // Пропускаем некорректный JSON
-                    }
-                }
-            }
-
-            if (isFirstToken) {
-                assistantMessage.textContent = "(пустой ответ)";
-            }
-
-        } catch (error) {
-            assistantMessage.textContent = `⚠ Ошибка: ${error.message}`;
-            console.error(error);
-
-        } finally {
-            setLoading(false);
-            inputEl.focus();
-        }
-    }
-
-    // Очистка истории
-    async function clearChat() {
-        if (!confirm("Очистить историю чата?")) return;
-
-        try {
-            await fetch(`/history/${SESSION_ID}`, {
-                method: "DELETE"
-            });
-
-        } catch (error) {
-            console.warn("Не удалось очистить историю:", error);
-        }
-
-        messagesEl.innerHTML = `
-            <div class="welcome">
-                <h2>Привет! 👋</h2>
-                <p>Я локальная модель Qwen2.5 7B.
-                Задайте любой вопрос — я отвечу.</p>
+        vacanciesList.innerHTML = `
+            <div class="error-state">
+                Не удалось загрузить вакансии.
+                Проверьте подключение к серверу.
             </div>
         `;
     }
+}
 
-    // Загрузка истории
-    async function loadHistory() {
-        try {
-            const response = await fetch(`/history/${SESSION_ID}`);
-            const data = await response.json();
 
-            if (!data.history?.length) return;
+// ========================================
+// 6. ОТОБРАЖЕНИЕ ВАКАНСИЙ
+// ========================================
 
-            removeWelcome();
-
-            data.history.forEach(message => {
-                addMessage(message.content, message.role);
-            });
-
-        } catch (error) {
-            console.warn("Не удалось загрузить историю:", error);
-        }
+function renderVacancies(vacancies) {
+    if (!vacancies.length) {
+        vacanciesList.innerHTML = `
+            <div class="empty-state">
+                Вакансии не найдены.
+            </div>
+        `;
+        return;
     }
 
-    // Обработчики
-    inputEl.addEventListener("input", autoResize);
+    vacanciesList.innerHTML = "";
 
-    inputEl.addEventListener("keydown", event => {
-        if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            sendMessage();
-        }
+    vacancies.forEach(vacancy => {
+        const card = document.createElement("div");
+        card.className = "vacancy-card";
+
+        const statusClass =
+            vacancy.status === "active"
+                ? "status-active"
+                : "status-closed";
+
+        const statusText =
+            vacancy.status === "active"
+                ? "Активна"
+                : "Закрыта";
+
+        card.innerHTML = `
+            <div class="vacancy-info">
+                <h3>${escapeHTML(vacancy.title)}</h3>
+                <div class="vacancy-department">
+                    ${escapeHTML(vacancy.department)}
+                </div>
+            </div>
+
+            <div class="vacancy-meta">
+                <span class="candidates-count">
+                    ${Number(vacancy.candidates_count) || 0} кандидатов
+                </span>
+
+                <span class="vacancy-status ${statusClass}">
+                    ${statusText}
+                </span>
+            </div>
+        `;
+
+        card.addEventListener("click", () => {
+            openVacancy(vacancy);
+        });
+
+        vacanciesList.appendChild(card);
+    });
+}
+
+
+// ========================================
+// 7. ПОИСК ВАКАНСИЙ
+// ========================================
+
+function searchVacancies() {
+    const query = vacancySearch.value
+        .trim()
+        .toLowerCase();
+
+    const filtered = state.vacancies.filter(vacancy => {
+        const title = (vacancy.title || "").toLowerCase();
+        const department = (vacancy.department || "").toLowerCase();
+
+        return title.includes(query) || department.includes(query);
     });
 
-    sendBtn.addEventListener("click", sendMessage);
-    clearBtn.addEventListener("click", clearChat);
-
-    // Запуск
-    loadHistory();
-    inputEl.focus();
-
-    console.log("[chat] Инициализация завершена, сессия:", SESSION_ID);
+    renderVacancies(filtered);
 }
+
+
+// ========================================
+// 8. ОТКРЫТИЕ ВАКАНСИИ
+// ========================================
+
+async function openVacancy(vacancy) {
+    state.selectedVacancy = vacancy;
+
+    candidatesTitle.textContent = "Кандидаты";
+    candidatesSubtitle.textContent = vacancy.title;
+
+    showScreen(candidatesScreen);
+
+    await loadCandidates(vacancy.id);
+}
+
+
+// ========================================
+// 9. ЗАГРУЗКА КАНДИДАТОВ
+// ========================================
+
+async function loadCandidates(vacancyId) {
+    candidatesList.innerHTML = `
+        <div class="loading-state">
+            Загрузка кандидатов...
+        </div>
+    `;
+
+    try {
+        const response = await fetch(
+            `/api/vacancies/${encodeURIComponent(vacancyId)}/candidates`
+        );
+
+        if (!response.ok) {
+            throw new Error(`Ошибка сервера: ${response.status}`);
+        }
+
+
+        const data = await response.json();
+        state.candidates = data.candidates || [];
+
+
+        renderCandidates(state.candidates);
+
+    } catch (error) {
+        console.error("Ошибка загрузки кандидатов:", error);
+
+        candidatesList.innerHTML = `
+            <div class="error-state">
+                Не удалось загрузить кандидатов.
+            </div>
+        `;
+    }
+}
+
+
+// ========================================
+// 10. ОТОБРАЖЕНИЕ КАНДИДАТОВ
+// ========================================
+
+function renderCandidates(candidates) {
+    if (!candidates.length) {
+        candidatesList.innerHTML = `
+            <div class="empty-state">
+                В этой вакансии пока нет кандидатов.
+            </div>
+        `;
+        return;
+    }
+
+    candidatesList.innerHTML = "";
+
+    candidates.forEach(candidate => {
+        const card = document.createElement("div");
+        card.className = "candidate-card";
+
+        const statusText =
+            candidateStatuses[candidate.status] || candidate.status;
+
+        card.innerHTML = `
+            <div>
+                <div class="candidate-name">
+                    ${escapeHTML(candidate.name)}
+                </div>
+
+                <div class="candidate-date">
+                    Отклик: ${formatDate(candidate.applied_at)}
+                </div>
+            </div>
+
+            <span class="candidate-status">
+                ${escapeHTML(statusText)}
+            </span>
+        `;
+
+        card.addEventListener("click", () => {
+            openCandidate(candidate);
+        });
+
+        candidatesList.appendChild(card);
+    });
+}
+
+
+// ========================================
+// 11. ОТКРЫТИЕ КАНДИДАТА
+// ========================================
+
+
+async function openCandidate(candidate) {
+    state.selectedCandidate = candidate;
+
+    const chatCandidateName =
+        document.getElementById("chatCandidateName");
+
+    const chatCandidateStatus =
+        document.getElementById("chatCandidateStatus");
+
+    chatCandidateName.textContent = candidate.name;
+
+    chatCandidateStatus.textContent =
+        candidateStatuses[candidate.status] || candidate.status;
+
+    showScreen(chatScreen);
+
+    await loadMessages(candidate.id);
+}
+
+
+async function loadMessages(candidateId) {
+    messagesList.innerHTML = `
+        <div class="loading-state">
+            Загрузка переписки...
+        </div>
+    `;
+
+    try {
+        const response = await fetch(
+            `/api/candidates/${encodeURIComponent(candidateId)}/messages`
+        );
+
+        if (!response.ok) {
+            throw new Error(`Ошибка сервера: ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        state.messages = data.messages || [];
+
+        renderMessages(state.messages);
+
+    } catch (error) {
+        console.error("Ошибка загрузки сообщений:", error);
+
+        messagesList.innerHTML = `
+            <div class="error-state">
+                Не удалось загрузить переписку.
+            </div>
+        `;
+    }
+}
+
+
+
+function renderMessages(messages) {
+    if (!messages.length) {
+        messagesList.innerHTML = `
+            <div class="empty-state">Переписка пока пуста.</div>
+        `;
+        return;
+    }
+
+    const channelNames = {
+        telegram: "Telegram",
+        whatsapp: "WhatsApp",
+        email: "Email"
+    };
+
+    const sortedMessages = [...messages].sort((a, b) => {
+        return new Date(a.sent_at) - new Date(b.sent_at);
+    });
+
+    messagesList.innerHTML = sortedMessages.map(message => {
+        const isHR = message.sender === "hr";
+        const senderName = isHR ? "Вы" : "Кандидат";
+        const channel = channelNames[message.channel] || message.channel;
+
+        const date = new Date(message.sent_at);
+
+        const time = Number.isNaN(date.getTime())
+            ? ""
+            : date.toLocaleString("ru-RU", {
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit"
+            });
+
+        return `<div class="message-row ${isHR ? "message-hr" : "message-candidate"}"><div class="message-bubble"><div class="message-meta"><span>${senderName}</span><span>${escapeHTML(channel)}</span></div><div class="message-content">${escapeHTML(message.content)}</div><div class="message-time">${escapeHTML(time)}</div></div></div>`;
+    }).join("");
+
+    messagesList.scrollTop = messagesList.scrollHeight;
+}
+
+
+
+// ========================================
+// 12. ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// ========================================
+
+function formatDate(value) {
+    if (!value) return "Не указана";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return "Не указана";
+    }
+
+    return date.toLocaleDateString("ru-RU");
+}
+
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[char]);
+}
+
+
+// ========================================
+// 13. КНОПКИ НАЗАД
+// ========================================
+
+backToVacancies.addEventListener("click", () => {
+    showScreen(vacanciesScreen);
+});
+
+backToCandidates.addEventListener("click", () => {
+    showScreen(candidatesScreen);
+});
+
+
+// ========================================
+// 14. ПОИСК
+// ========================================
+
+vacancySearch.addEventListener("input", searchVacancies);
+
+
+// ========================================
+// 15. ЗАПУСК ПРИЛОЖЕНИЯ
+// ========================================
+
+async function initApp() {
+    showScreen(vacanciesScreen);
+    await loadVacancies();
+
+    console.log("[AI0Chat] Приложение запущено.");
+}
+
+initApp();
