@@ -100,12 +100,14 @@
                         <option value="whatsapp">WhatsApp</option>
                         <option value="email">Email</option>
                     </select>
-                    <textarea
-                        id="messageInput"
-                        placeholder="Введите сообщение..."
-                        rows="2"
-                    ></textarea>
-
+                    <div class="message-input-frame" id="messageInputFrame">
+                        <textarea
+                            id="messageInput"
+                            class="message-input"
+                            placeholder="Напишите сообщение..."
+                            rows="5"
+                        ></textarea>
+                    </div>
                     <button id="sendMessageBtn" type="button">
                         Отправить
                     </button>
