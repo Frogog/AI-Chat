@@ -3,39 +3,127 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Локальный чат с LLM</title>
+    <title>AI0Chat — HR-платформа</title>
     <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<div class="chat-container">
-    <header class="chat-header">
-        <div class="header-info">
-            <span class="status-dot"></span>
-            <span>Локальный чат · Qwen2.5 7B</span>
-        </div>
-        <button id="clearBtn" title="Очистить историю">Очистить</button>
-    </header>
 
-    <main class="messages" id="messages">
-        <div class="welcome">
-            <h2>Привет! 👋</h2>
-            <p>Я локальная модель Qwen2.5 7B. Задайте любой вопрос — я отвечу.</p>
-        </div>
-    </main>
+    <div class="app-container">
 
-    <footer class="input-area">
-        <textarea
-            id="input"
-            rows="1"
-            placeholder="Введите сообщение... (Enter — отправить, Shift+Enter — новая строка)"
-        ></textarea>
-        <button id="sendBtn" title="Отправить">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <path d="M2 21L23 12L2 3V10L17 12L2 14V21Z" fill="currentColor"/>
-            </svg>
-        </button>
-    </footer>
-</div>
-<script src="/static/script.js"></script>
+        <!-- Общая шапка -->
+        <header class="app-header">
+            <div class="logo">
+                <span class="logo-icon">AI</span>
+                <span>AI0Chat</span>
+            </div>
+            <div class="header-caption">HR Communication Platform</div>
+        </header>
+
+        <main class="app-content">
+
+            <!-- ЭКРАН 1: ВАКАНСИИ -->
+            <section id="vacanciesScreen" class="screen active">
+
+                <div class="page-heading">
+                    <div>
+                        <h1>Вакансии</h1>
+                        <p>Управление вакансиями и общение с кандидатами</p>
+                    </div>
+                </div>
+
+                <div class="search-container">
+                    <span class="search-icon">⌕</span>
+                    <input
+                        type="text"
+                        id="vacancySearch"
+                        placeholder="Поиск вакансии..."
+                        autocomplete="off"
+                    >
+                </div>
+
+                <div id="vacanciesList" class="vacancies-list">
+                    <div class="loading-state">
+                        Загрузка вакансий...
+                    </div>
+                </div>
+
+            </section>
+
+
+            <!-- ЭКРАН 2: КАНДИДАТЫ -->
+            <section id="candidatesScreen" class="screen">
+
+                <button class="back-button" id="backToVacancies">
+                    ← Назад к вакансиям
+                </button>
+
+                <div class="page-heading">
+                    <div>
+                        <h1 id="candidatesTitle">Кандидаты</h1>
+                        <p id="candidatesSubtitle"></p>
+                    </div>
+                </div>
+
+                <div id="candidatesList" class="candidates-list">
+                </div>
+
+            </section>
+
+
+            <!-- ЭКРАН 3: ЧАТ -->
+            <section id="chatScreen" class="screen">
+
+                <button class="back-button" id="backToCandidates">
+                    ← Назад к кандидатам
+                </button>
+
+                <div class="chat-header">
+                    <div>
+                        <h2 id="chatCandidateName">Имя кандидата</h2>
+                        <select id="chatCandidateStatus" class="chat-status-select">
+                            <option value="not_viewed">Не просмотрен</option>
+                            <option value="resume_review">Рассмотрение резюме</option>
+                            <option value="interview">Собеседование</option>
+                            <option value="offer">Оффер</option>
+                            <option value="accepted">Принят</option>
+                            <option value="rejected">Отказ</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div id="messages" class="messages-list">
+                </div>
+
+                <div class="chat-input-container">
+                    <select id="messageChannel" class="message-channel">
+                        <option value="telegram">Telegram</option>
+                        <option value="whatsapp">WhatsApp</option>
+                        <option value="email">Email</option>
+                    </select>
+                    <div class="message-input-frame" id="messageInputFrame">
+                        <textarea
+                            id="messageInput"
+                            class="message-input"
+                            placeholder="Напишите сообщение..."
+                            rows="5"
+                        ></textarea>
+                    </div>
+                    <button id="sendMessageBtn" type="button">
+                        Отправить
+                    </button>
+                </div>
+
+            </section>
+
+        </main>
+
+        <footer class="app-footer">
+            AI0Chat · HR Communication Platform
+        </footer>
+
+    </div>
+
+    <script src="/static/script.js"></script>
+
 </body>
 </html>
