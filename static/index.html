@@ -11,12 +11,19 @@
     <div class="app-container">
 
         <!-- Общая шапка -->
+
         <header class="app-header">
             <div class="logo">
                 <span class="logo-icon">AI</span>
                 <span>AI-Chat</span>
             </div>
+
             <div class="header-caption">HR Communication Platform</div>
+
+            <button class="inbox-button" id="openInboxBtn" type="button">
+                <span>Входящие</span>
+                <span class="inbox-count" id="inboxCount">0</span>
+            </button>
         </header>
 
         <main class="app-content">
@@ -49,6 +56,49 @@
 
             </section>
 
+            <!-- ЭКРАН 2: ВХОДЯЩИЕ -->
+            <section id="inboxScreen" class="screen">
+
+                <button class="back-button" id="backFromInbox">
+                    ← Назад к вакансиям
+                </button>
+
+                <div class="page-heading">
+                    <div>
+                        <h1>Входящие</h1>
+                        <p>Люди, которые написали нашим ботам</p>
+                    </div>
+                </div>
+
+                <div class="inbox-layout">
+
+                    <!-- ЛЕВАЯ КОЛОНКА: СПИСОК ОБРАЩЕНИЙ -->
+                    <div class="inbox-sidebar">
+                        <div class="inbox-sidebar-heading">
+                            Обращения
+                        </div>
+
+                        <div id="inboxList" class="inbox-list">
+                            <div class="loading-state">
+                                Загрузка входящих обращений...
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ПРАВАЯ КОЛОНКА: ПЕРЕПИСКА -->
+                    <div class="inbox-chat" id="inboxChat">
+
+                        <div class="inbox-chat-empty">
+                            <div class="inbox-chat-empty-icon">✉</div>
+                            <h3>Выберите обращение</h3>
+                            <p>Здесь появится переписка с выбранным человеком</p>
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </section>
 
             <!-- ЭКРАН 2: КАНДИДАТЫ -->
             <section id="candidatesScreen" class="screen">
@@ -128,6 +178,130 @@
         </footer>
 
     </div>
+    <!-- ОКНО СОЗДАНИЯ КАНДИДАТА ИЗ ВХОДЯЩИХ -->
+<div id="createInboxCandidateModal" class="modal-overlay hidden">
+
+    <div class="modal-content">
+
+        <div class="modal-header">
+            <h2>Новый кандидат</h2>
+
+            <button
+                type="button"
+                class="modal-close"
+                id="closeCreateInboxCandidate"
+            >
+                ×
+            </button>
+        </div>
+
+        <div class="modal-body">
+
+            <label for="inboxCandidateVacancy">
+                Вакансия
+            </label>
+
+            <select id="inboxCandidateVacancy">
+                <option value="">Загрузка вакансий...</option>
+            </select>
+
+            <label for="inboxCandidateName">
+                Имя кандидата
+            </label>
+
+            <input
+                type="text"
+                id="inboxCandidateName"
+                placeholder="Введите имя кандидата"
+            >
+
+        </div>
+
+        <div class="modal-footer">
+
+            <button
+                type="button"
+                class="secondary-button"
+                id="cancelCreateInboxCandidate"
+            >
+                Отмена
+            </button>
+
+            <button
+                type="button"
+                class="primary-button"
+                id="confirmCreateInboxCandidate"
+            >
+                Создать и привязать
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+<!-- ОКНО ПРИВЯЗКИ ВХОДЯЩЕГО К КАНДИДАТУ -->
+<div id="linkInboxCandidateModal" class="modal-overlay hidden">
+
+    <div class="modal-content">
+
+        <div class="modal-header">
+            <h2>Привязать к кандидату</h2>
+
+            <button
+                type="button"
+                class="modal-close"
+                id="closeLinkInboxCandidate"
+            >
+                ×
+            </button>
+        </div>
+
+        <div class="modal-body">
+
+            <label for="linkInboxVacancy">
+                Вакансия
+            </label>
+
+            <select id="linkInboxVacancy">
+                <option value="">Выберите вакансию</option>
+            </select>
+
+            <label for="linkInboxCandidateSelect">
+                Кандидат
+            </label>
+
+            <select id="linkInboxCandidateSelect" disabled>
+                <option value="">Сначала выберите вакансию</option>
+            </select>
+
+        </div>
+
+        <div class="modal-footer">
+
+            <button
+                type="button"
+                class="secondary-button"
+                id="cancelLinkInboxCandidate"
+            >
+                Отмена
+            </button>
+
+            <button
+                type="button"
+                class="primary-button"
+                id="confirmLinkInboxCandidate"
+                disabled
+            >
+                Привязать
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
 
     <script src="/static/script.js"></script>
 

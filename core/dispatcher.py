@@ -158,6 +158,8 @@ class Dispatcher:
                 "sender": "candidate",
                 "channel": channel,
                 "chat_id": chat_id,
+                "user_id": message.get("user_id"),
+                "user_name": message.get("user_name"),
                 "external_id": (
                     str(external_id)
                     if external_id is not None
@@ -203,20 +205,23 @@ class Dispatcher:
                 chat_id,
                 candidate_id,
             )
-            # Отправляем новое сообщение в открытые чаты кандидата.
-            if candidate_id is not None:
-                await self.ws_manager.broadcast(
-                    candidate_id,
-                    {
-                        "type": "new_message",
-                        "message": {
-                            "id": new_message["id"],
-                            "candidate_id": new_message["candidate_id"],
-                            "sender": new_message["sender"],
-                            "channel": new_message["channel"],
-                            "chat_id": new_message["chat_id"],
-                            "content": new_message["content"],
-                            "sent_at": new_message["sent_at"],
-                        },
+        # Здесь заканчивается with self.data_lock
+
+        if candidate_id is not None:
+            await self.ws_manager.broadcast(
+                candidate_id,
+                {
+                    "type": "new_message",
+                    "message": {
+                        "id": new_message["id"],
+                        "candidate_id": new_message["candidate_id"],
+                        "sender": new_message["sender"],
+                        "channel": new_message["channel"],
+                        "chat_id": new_message["chat_id"],
+                        "user_id": new_message["user_id"],
+                        "user_name": new_message["user_name"],
+                        "content": new_message["content"],
+                        "sent_at": new_message["sent_at"],
                     },
-                )
+                },
+            )

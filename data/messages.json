@@ -170,7 +170,7 @@
         },
         {
             "id": 3011,
-            "candidate_id": null,
+            "candidate_id": 204,
             "sender": "candidate",
             "channel": "vk",
             "chat_id": "vk:308542065",
@@ -415,6 +415,106 @@
             "external_id": null,
             "content": "Здравствуйте, Вика!\n\nБлагодарим за ваше резюме и интерес к нашей вакансии HR-менеджера. На этой позиции вы будете заниматься поиском и подбором кандидатов на открытые вакансии, проводить первичные собеседования, оценивать профессиональные навыки и опыт кандидатов, а также организовывать следующие этапы отбора. Ваши обязанности включают поддержание коммуникации с кандидатами и сопровождение их на протяжении процесса найма.\n\nЕсли у вас есть дополнительные вопросы, будем рады помочь. Ждем вашего резюме для дальнейшего рассмотрения.\n\nС уважением,  \nHR-отдел",
             "sent_at": "2026-12-14T17:59:55Z"
+        },
+        {
+            "id": 3036,
+            "candidate_id": 205,
+            "sender": "hr",
+            "channel": "vk",
+            "chat_id": "vk:460450332",
+            "external_id": null,
+            "content": "хай",
+            "sent_at": "2026-12-14T18:02:31Z"
+        },
+        {
+            "id": 3037,
+            "candidate_id": 205,
+            "sender": "hr",
+            "channel": "telegram",
+            "chat_id": "528697557",
+            "external_id": null,
+            "content": "не хай",
+            "sent_at": "2026-12-14T18:02:39Z"
+        },
+        {
+            "id": 3038,
+            "candidate_id": 304,
+            "sender": "candidate",
+            "channel": "vk",
+            "chat_id": "vk:293741580",
+            "user_id": "293741580",
+            "user_name": "Алексей Киселёв",
+            "external_id": "109",
+            "content": "Ку-ку мой мальчик",
+            "sent_at": "2026-12-14T19:46:36.039833+00:00"
+        },
+        {
+            "id": 3039,
+            "candidate_id": 304,
+            "sender": "candidate",
+            "channel": "telegram",
+            "chat_id": "1645927789",
+            "user_id": "1645927789",
+            "user_name": "Алексей Киселёв",
+            "external_id": "20",
+            "content": "/start",
+            "sent_at": "2026-12-14T19:47:34.012626+00:00"
+        },
+        {
+            "id": 3040,
+            "candidate_id": 304,
+            "sender": "candidate",
+            "channel": "telegram",
+            "chat_id": "1645927789",
+            "user_id": "1645927789",
+            "user_name": "Алексей Киселёв",
+            "external_id": "21",
+            "content": "Привет",
+            "sent_at": "2026-12-14T19:47:41.800846+00:00"
+        },
+        {
+            "id": 3041,
+            "candidate_id": 304,
+            "sender": "candidate",
+            "channel": "telegram",
+            "chat_id": "1645927789",
+            "user_id": "1645927789",
+            "user_name": "Алексей Киселёв",
+            "external_id": "22",
+            "content": "Кукиш",
+            "sent_at": "2026-12-14T19:48:11.083151+00:00"
+        },
+        {
+            "id": 3042,
+            "candidate_id": 304,
+            "sender": "candidate",
+            "channel": "vk",
+            "chat_id": "vk:293741580",
+            "user_id": "293741580",
+            "user_name": "Алексей Киселёв",
+            "external_id": "110",
+            "content": "Пикуль",
+            "sent_at": "2026-12-14T19:48:16.732373+00:00"
+        },
+        {
+            "id": 3043,
+            "candidate_id": 304,
+            "sender": "hr",
+            "channel": "telegram",
+            "chat_id": "1645927789",
+            "external_id": null,
+            "content": "Ты кому звонишь",
+            "sent_at": "2026-12-14T19:48:44Z"
+        },
+        {
+            "id": 3044,
+            "candidate_id": 304,
+            "sender": "hr",
+            "channel": "vk",
+            "chat_id": "vk:293741580",
+            "external_id": null,
+            "content": "я один тут",
+            "sent_at": "2026-12-14T19:48:49Z"
         }
     ]
 }

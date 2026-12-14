@@ -86,7 +86,7 @@
             "name": "Артур Насибуллин",
             "status": "not_viewed",
             "applied_at": "2026-11-22",
-            "last_message_at": "2026-12-14T17:53:20.287526+00:00"
+            "last_message_at": "2026-12-14T15:35:50.298165+00:00"
         },
         {
             "id": 205,
@@ -94,7 +94,15 @@
             "name": "Вика",
             "status": "not_viewed",
             "applied_at": "2026-11-22",
-            "last_message_at": "2026-12-14T17:59:55Z"
+            "last_message_at": "2026-12-14T18:02:39Z"
+        },
+        {
+            "id": 304,
+            "vacancy_id": 3,
+            "name": "Алексей Киселёв",
+            "status": "not_viewed",
+            "applied_at": "2026-12-14",
+            "last_message_at": "2026-12-14T19:48:49Z"
         }
     ]
 }
