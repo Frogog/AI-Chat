@@ -44,7 +44,7 @@ class VKAdapter(Adapter):
 
             msg = {
                     "id": str(uuid.uuid4()),
-                    "channel": "vk",
+                    "channel": self.channel,
                     "chat_id": m.user_id,
                     "user_id": m.user_id,
                     "text": m.text,
@@ -65,3 +65,33 @@ class VKAdapter(Adapter):
             message=text,
             random_id=get_random_id(),
         )
+
+    async def send_message(self, peer_id: int, text: str, attachment: str = None, keyboard: str = None) -> int | None:
+        """
+        Отправляет сообщение от имени сообщества.
+
+        :param vk:         объект API (результат vk_session.get_api())
+        :param peer_id:    ID получателя (user_id для личных сообщений или peer_id для беседы)
+        :param text:       текст сообщения
+        :param attachment: вложения, например "photo123_456,doc789_012" (опционально)
+        :param keyboard:   JSON-клавиатура (опционально)
+        :return:           message_id отправленного сообщения или None при ошибке
+        """
+        try:
+            response = await asyncio.to_thread(
+                 self.vk.messages.send(
+                     user_id=peer_id,
+                     #peer_id=peer_id,
+                     message=text,
+                     random_id=get_random_id(),  # обязателен во избежание дублей
+                     attachment=attachment,
+                   # keyboard=keyboard,
+                ))
+
+            return response  # vk_api возвращает message_id (int)
+        except vk_api.exceptions.ApiError as e:
+            print(f"[VK API] Ошибка отправки peer_id={peer_id}: {e}")
+            return None
+        except Exception as e:
+            print(f"[Ошибка] Не удалось отправить сообщение: {e}")
+            return None
