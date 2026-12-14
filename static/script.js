@@ -938,7 +938,6 @@ async function openVacancy(vacancy) {
     candidatesTitle.textContent = vacancy.title;
     candidatesSubtitle.textContent = "Кандидаты";
 
-
         // Сначала рисуем панель вакансии
     renderVacancyInfo(vacancy);
 
@@ -1560,8 +1559,8 @@ function setDefaultMessageChannel() {
 
     const availableChannels = [
         "telegram",
-        "whatsapp",
-        "email",
+        // "whatsapp",
+        // "email",
         "vk"
     ];
 
