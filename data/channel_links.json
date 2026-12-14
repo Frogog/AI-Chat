@@ -23,6 +23,18 @@
             "candidate_id": 205,
             "channel": "vk",
             "chat_id": "vk:460450332"
+        },
+        {
+            "id": 5,
+            "candidate_id": 204,
+            "channel": "telegram",
+            "chat_id": "803230813"
+        },
+        {
+            "id": 3,
+            "candidate_id": 205,
+            "channel": "telegram",
+            "chat_id": "528697557"
         }
     ]
 }

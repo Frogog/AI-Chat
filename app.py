@@ -3,6 +3,7 @@
 import os
 
 from adapters.vk import VKAdapter
+from adapters.telegram import TelegramAdapter
 
 import json
 import uuid
@@ -523,14 +524,16 @@ dispatcher = Dispatcher(
 )
 
 vk_adapter = None
+telegram_adapter = None
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global vk_adapter
+    global vk_adapter, telegram_adapter
 
     await dispatcher.start()
 
     try:
+        # VK
         token = os.getenv("TOKEN")
         group_id = os.getenv("GROUP_ID")
 
@@ -549,9 +552,27 @@ async def lifespan(app: FastAPI):
         else:
             print("[WARNING] VK adapter не запущен: нет TOKEN или GROUP_ID")
 
+        # Telegram
+        tg_token = os.getenv("TG_TOKEN")
+
+        if tg_token:
+            telegram_adapter = TelegramAdapter(
+                token=tg_token,
+                bus=bus,
+            )
+
+            await telegram_adapter.start()
+            print("[OK] Telegram adapter started")
+        else:
+            print("[WARNING] Telegram adapter не запущен: нет TG_TOKEN")
+
         yield
 
     finally:
+        if telegram_adapter is not None:
+            await telegram_adapter.stop()
+            telegram_adapter = None
+
         if vk_adapter is not None:
             await vk_adapter.stop()
             vk_adapter = None
@@ -791,7 +812,46 @@ async def create_candidate_message(
                 status_code=502,
                 detail="Не удалось отправить сообщение через VK",
             )
+    # Для Telegram находим привязанный диалог кандидата.
+    if body.channel == "telegram":
+        links = get_candidate_channel_links(candidate_id)
 
+        telegram_link = next(
+            (
+                link for link in links
+                if link["channel"] == "telegram"
+            ),
+            None,
+        )
+
+        if telegram_link is None:
+            raise HTTPException(
+                status_code=400,
+                detail="У кандидата нет привязанного Telegram-диалога",
+            )
+
+        chat_id = telegram_link["chat_id"]
+
+        if telegram_adapter is None:
+            raise HTTPException(
+                status_code=503,
+                detail="Telegram-адаптер не запущен",
+            )
+
+        # Отправляем сообщение через Telegram.
+        try:
+            await telegram_adapter.send(
+                chat_id=chat_id,
+                text=content,
+            )
+
+        except Exception as error:
+            print(f"[ERROR] Ошибка отправки Telegram: {error}")
+
+            raise HTTPException(
+                status_code=502,
+                detail="Не удалось отправить сообщение через Telegram",
+            )
     # Сохраняем сообщение только после успешной отправки.
     with DATA_LOCK:
         candidates = read_collection(
