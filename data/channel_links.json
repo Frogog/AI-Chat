@@ -1,0 +1,22 @@
+{
+    "links": [
+        {
+            "id": 1,
+            "candidate_id": 101,
+            "channel": "telegram",
+            "chat_id": "123456789"
+        },
+        {
+            "id": 2,
+            "candidate_id": 101,
+            "channel": "vk",
+            "chat_id": "vk:2000000123"
+        },
+        {
+            "id": 3,
+            "candidate_id": 204,
+            "channel": "vk",
+            "chat_id": "vk:308542065"
+        }
+    ]
+}

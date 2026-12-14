@@ -6,7 +6,7 @@
             "name": "Александр Козлов",
             "status": "not_viewed",
             "applied_at": "2026-12-12",
-            "last_message_at": "2026-12-13T19:01:26Z"
+            "last_message_at": "2026-12-14T14:54:50Z"
         },
         {
             "id": 102,
@@ -79,6 +79,14 @@
             "status": "interview",
             "applied_at": "2026-11-22",
             "last_message_at": "2026-11-29T13:15:00"
+        },
+        {
+            "id": 204,
+            "vacancy_id": 2,
+            "name": "Артур Насибуллин",
+            "status": "not_viewed",
+            "applied_at": "2026-11-22",
+            "last_message_at": "2026-12-14T16:53:28Z"
         }
     ]
 }
