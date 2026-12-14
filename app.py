@@ -1,28 +1,42 @@
-"""Локальный веб-чат с LLM."""
+"""Backend AI0Chat: FastAPI, JSON-хранилище и локальная LLM."""
 
 import json
 import uuid
-from pathlib import Path
+import threading
 
-from fastapi import FastAPI, Request
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from llama_cpp import Llama
 
 
-# Настройки
+# ============================================================
+# 1. ПУТИ И НАСТРОЙКИ
+# ============================================================
+
 BASE_DIR = Path(__file__).parent
 MODEL_DIR = BASE_DIR / "models"
 STATIC_DIR = BASE_DIR / "static"
+DATA_DIR = BASE_DIR / "data"
 
 MODEL_FILE = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
 MODEL_REPO = "bartowski/Qwen2.5-7B-Instruct-GGUF"
 MODEL_PATH = MODEL_DIR / MODEL_FILE
 
+VACANCIES_FILE = DATA_DIR / "vacancies.json"
+CANDIDATES_FILE = DATA_DIR / "candidates.json"
+MESSAGES_FILE = DATA_DIR / "messages.json"
+
 N_CTX = 4096
 N_GPU_LAYERS = -1
 N_THREADS = 8
 MAX_HISTORY = 20
+MAX_REVIEW_ITERATIONS = 3
 
 SYSTEM_PROMPT = (
     "Ты — полезный ИИ-ассистент. Отвечай на русском языке, "
@@ -30,9 +44,133 @@ SYSTEM_PROMPT = (
 )
 
 
-# Модель
+HR_SYSTEM_PROMPT = """
+Ты — помощник HR-менеджера.
+
+Составляй ответы кандидатам на русском языке.
+
+Правила:
+- Не пиши название компании, имя менеджера и не используй квадратные скобки
+- Используй историю переписки и описание вакансии.
+- Отвечай на вопросы кандидата по существу.
+- Обязанности, требования и условия бери из описания вакансии.
+- Не придумывай факты.
+- Учитывай статус вакансии.
+- Не повторяй уже известную информацию.
+- Не добавляй неподтверждённые обещания.
+- Не добавляй приглашения на собеседования и интервью и предложения от себя.
+- Пиши естественно, кратко и вежливо.
+- Возвращай только текст сообщения.
+"""
+
+
+CANDIDATE_STATUSES = {
+    "not_viewed",
+    "resume_review",
+    "interview",
+    "offer",
+    "accepted",
+    "rejected",
+}
+
+CHANNELS = {"telegram", "whatsapp", "email"}
+
+# Защита операций чтения и записи JSON от одновременного доступа.
+DATA_LOCK = threading.RLock()
+
+
+# ============================================================
+# 2. РАБОТА С JSON
+# ============================================================
+
+def read_collection(file_path: Path, collection_name: str):
+    """Читает коллекцию из JSON-файла."""
+
+    with DATA_LOCK:
+        if not file_path.exists():
+            raise RuntimeError(f"Файл не найден: {file_path}")
+
+        try:
+            with file_path.open("r", encoding="utf-8") as file:
+                data = json.load(file)
+        except json.JSONDecodeError as error:
+            raise RuntimeError(
+                f"Некорректный JSON в файле {file_path.name}"
+            ) from error
+
+        if not isinstance(data, dict):
+            raise RuntimeError(
+                f"Неверная структура файла {file_path.name}"
+            )
+
+        collection = data.get(collection_name)
+
+        if not isinstance(collection, list):
+            raise RuntimeError(
+                f"В файле {file_path.name} "
+                f"отсутствует список {collection_name}"
+            )
+
+        return collection
+
+
+def write_collection(
+    file_path: Path,
+    collection_name: str,
+    collection: list,
+):
+    """Безопасно записывает коллекцию в JSON."""
+
+    with DATA_LOCK:
+        data = {collection_name: collection}
+
+        temporary_file = file_path.with_suffix(
+            file_path.suffix + ".tmp"
+        )
+
+        try:
+            with temporary_file.open("w", encoding="utf-8") as file:
+                json.dump(
+                    data,
+                    file,
+                    ensure_ascii=False,
+                    indent=4,
+                )
+
+            temporary_file.replace(file_path)
+
+        finally:
+            if temporary_file.exists():
+                temporary_file.unlink()
+
+
+def get_current_timestamp():
+    """Возвращает текущую дату и время в UTC."""
+
+    return datetime.now(timezone.utc).isoformat(
+        timespec="seconds"
+    ).replace("+00:00", "Z")
+
+
+def find_candidate(candidates: list, candidate_id: int):
+    """Находит кандидата по ID."""
+
+    return next(
+        (
+            candidate
+            for candidate in candidates
+            if candidate["id"] == candidate_id
+        ),
+        None,
+    )
+
+
+# ============================================================
+# 3. МОДЕЛЬ QWEN
+# ============================================================
+
 def ensure_model():
-    MODEL_DIR.mkdir(exist_ok=True)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
 
     if MODEL_PATH.exists():
         print(f"[OK] Модель найдена: {MODEL_PATH}")
@@ -69,8 +207,210 @@ def load_model():
 ensure_model()
 LLM = load_model()
 
+def call_qwen(messages, temperature=0.3, max_tokens=700):
+    """Выполняет один запрос к локальной Qwen."""
 
-# История чатов
+    completion = LLM.create_chat_completion(
+        messages=messages,
+        temperature=temperature,
+        top_p=0.9,
+        max_tokens=max_tokens,
+    )
+
+    result = completion["choices"][0]["message"]["content"].strip()
+
+    if not result:
+        raise RuntimeError("Qwen вернула пустой ответ")
+
+    return result
+
+
+def review_candidate_reply(context, reply):
+    """Проверяет ответ кандидату и возвращает оценку."""
+
+    reviewer_prompt = f"""
+    Проверь сообщение HR перед отправкой кандидату.
+
+    Проверь:
+    1. Нет ли выдуманных фактов.
+    2. Нет ли противоречий истории переписки.
+    3. Нет ли ошибок в статусе вакансии.
+    4. Нет ли выдуманных обязанностей и требований.
+    5. Написан ли ответ на русском языке.
+    6. Нет ли шаблонных подписей и вопросов о подразделениях.
+    7. Нет ли плейсхолдеров в квадратных скобках.
+    8. Нет ли выдуманных подписей и обещаний.
+    9. Нет ли квадратных скобок
+    Контекст:
+    {context}
+
+    Ответ:
+    {reply}
+
+    Верни JSON:
+    {{
+        "approved": true,
+        "score": 10,
+        "issues": []
+    }}
+
+    Если есть ошибки, approved должен быть false,
+    а issues должен содержать краткий список ошибок.
+
+    Оцени строго. Не одобряй выдуманные факты.
+    """
+
+    raw_result = call_qwen(
+        [
+            {
+                "role": "system",
+                "content": "Ты проверяешь качество HR-сообщений. Возвращай только корректный JSON.",
+            },
+            {
+                "role": "user",
+                "content": reviewer_prompt,
+            },
+        ],
+        temperature=0.1,
+        max_tokens=400,
+    )
+
+    # Убираем возможные Markdown-ограждения.
+    raw_result = raw_result.replace("```json", "").replace("```", "").strip()
+
+    try:
+        result = json.loads(raw_result)
+
+        approved = result.get("approved") is True
+        score = int(result.get("score", 0))
+        issues = result.get("issues", [])
+
+        if not isinstance(issues, list):
+            issues = []
+
+        score = max(0, min(10, score))
+
+        # Не принимаем ответ как проверенный,
+        # если модель поставила недостаточную оценку.
+        approved = approved and score >= 9 and not issues
+
+        return {
+            "approved": approved,
+            "score": score,
+            "issues": [str(issue) for issue in issues],
+        }
+
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return {
+            "approved": False,
+            "score": 0,
+            "issues": ["Не удалось корректно выполнить проверку ответа"],
+        }
+
+
+def improve_candidate_reply(context, reply, issues):
+    """Исправляет ответ с учётом замечаний проверяющего."""
+
+    issues_text = "\n".join(
+        f"- {issue}" for issue in issues
+    )
+
+    editor_prompt = f"""
+    Исправь ответ кандидату.
+
+    Контекст:
+    {context}
+
+    Ответ:
+    {reply}
+
+    Ошибки:
+    {issues_text}
+
+    Используй только подтверждённые сведения.
+    При наличии ответа в описании вакансии используй его.
+    Не придумывай факты и не обещай обратную связь.
+    Пиши кратко, естественно и на русском языке.
+    Удали плейсхолдеры в квадратных скобках.
+    Не добавляй подписи и названия компании.
+    Не добавляй неподтверждённые обещания.
+    
+    Верни только исправленный ответ.
+    """
+
+    return call_qwen(
+        [
+            {
+                "role": "system",
+                "content": HR_SYSTEM_PROMPT,
+            },
+            {
+                "role": "user",
+                "content": editor_prompt,
+            },
+        ],
+        temperature=0.4,
+        max_tokens=400,
+    )
+
+
+def generate_reviewed_reply(context):
+    """Генерирует ответ и выполняет до трёх циклов проверки."""
+
+    reply = call_qwen(
+        [
+            {
+                "role": "system",
+                "content": HR_SYSTEM_PROMPT,
+            },
+            {
+                "role": "user",
+                "content": context,
+            },
+        ],
+        temperature=0.4,
+        max_tokens=400,
+    )
+
+    best_reply = reply
+    best_score = -1
+    approved = False
+
+    for iteration in range(MAX_REVIEW_ITERATIONS):
+        review = review_candidate_reply(context, reply)
+
+        if review["score"] > best_score:
+            best_score = review["score"]
+            best_reply = reply
+
+        if review["approved"]:
+            return {
+                "reply": reply,
+                "approved": True,
+                "iterations": iteration + 1,
+            }
+
+        # После последней проверки больше не исправляем:
+        # возвращаем лучший из полученных вариантов.
+        if iteration == MAX_REVIEW_ITERATIONS - 1:
+            break
+
+        reply = improve_candidate_reply(
+            context,
+            reply,
+            review["issues"],
+        )
+
+    return {
+        "reply": best_reply,
+        "approved": approved,
+        "iterations": MAX_REVIEW_ITERATIONS,
+    }
+
+# ============================================================
+# 4. СТАРАЯ ИСТОРИЯ ЧАТА ДЛЯ ТЕСТИРОВАНИЯ QWEN
+# ============================================================
+
 conversations = {}
 
 
@@ -85,17 +425,44 @@ def get_history(session_id):
 
 def append_message(session_id, role, content):
     history = get_history(session_id)
-    history.append({"role": role, "content": content})
+
+    history.append({
+        "role": role,
+        "content": content,
+    })
 
     if len(history) > MAX_HISTORY + 1:
         conversations[session_id] = [
             history[0],
-            *history[-MAX_HISTORY:]
+            *history[-MAX_HISTORY:],
         ]
 
 
-# FastAPI
-app = FastAPI(title="Local LLM Chat")
+# ============================================================
+# 5. PYDANTIC-МОДЕЛИ ЗАПРОСОВ
+# ============================================================
+
+class MessageCreate(BaseModel):
+    content: str = Field(min_length=1)
+    channel: Literal["telegram", "whatsapp", "email"]
+
+
+class CandidateStatusUpdate(BaseModel):
+    status: Literal[
+        "not_viewed",
+        "resume_review",
+        "interview",
+        "offer",
+        "accepted",
+        "rejected",
+    ]
+
+
+# ============================================================
+# 6. FASTAPI
+# ============================================================
+
+app = FastAPI(title="AI0Chat API")
 
 app.mount(
     "/static",
@@ -109,6 +476,376 @@ async def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+# ============================================================
+# 7. ВАКАНСИИ
+# ============================================================
+
+@app.get("/api/vacancies")
+async def get_vacancies():
+    vacancies = read_collection(
+        VACANCIES_FILE,
+        "vacancies",
+    )
+
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    result = []
+
+    for vacancy in vacancies:
+        vacancy_data = vacancy.copy()
+
+        vacancy_data["candidates_count"] = sum(
+            1
+            for candidate in candidates
+            if candidate["vacancy_id"] == vacancy["id"]
+        )
+
+        result.append(vacancy_data)
+
+    return {"vacancies": result}
+
+
+# ============================================================
+# 8. КАНДИДАТЫ
+# ============================================================
+
+@app.get("/api/vacancies/{vacancy_id}/candidates")
+async def get_vacancy_candidates(vacancy_id: int):
+    vacancies = read_collection(
+        VACANCIES_FILE,
+        "vacancies",
+    )
+
+    vacancy = next(
+        (
+            item
+            for item in vacancies
+            if item["id"] == vacancy_id
+        ),
+        None,
+    )
+
+    if vacancy is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Вакансия не найдена",
+        )
+
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    result = [
+        candidate
+        for candidate in candidates
+        if candidate["vacancy_id"] == vacancy_id
+    ]
+
+    return {
+        "vacancy": vacancy,
+        "candidates": result,
+    }
+
+
+# ============================================================
+# 9. СООБЩЕНИЯ КАНДИДАТА
+# ============================================================
+
+@app.get("/api/candidates/{candidate_id}/messages")
+async def get_candidate_messages(candidate_id: int):
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    candidate = find_candidate(candidates, candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    messages = read_collection(
+        MESSAGES_FILE,
+        "messages",
+    )
+
+    result = [
+        message
+        for message in messages
+        if message["candidate_id"] == candidate_id
+    ]
+
+    result.sort(key=lambda message: message["sent_at"])
+
+    return {
+        "candidate": candidate,
+        "messages": result,
+    }
+
+
+# ============================================================
+# 10. ОТПРАВКА СООБЩЕНИЯ ОТ HR
+# ============================================================
+
+@app.post("/api/candidates/{candidate_id}/messages")
+async def create_candidate_message(
+    candidate_id: int,
+    body: MessageCreate,
+):
+    content = body.content.strip()
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="Сообщение не может быть пустым",
+        )
+
+    with DATA_LOCK:
+        candidates = read_collection(
+            CANDIDATES_FILE,
+            "candidates",
+        )
+
+        candidate = find_candidate(
+            candidates,
+            candidate_id,
+        )
+
+        if candidate is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Кандидат не найден",
+            )
+
+        messages = read_collection(
+            MESSAGES_FILE,
+            "messages",
+        )
+
+        new_id = max(
+            (message["id"] for message in messages),
+            default=0,
+        ) + 1
+
+        timestamp = get_current_timestamp()
+
+        new_message = {
+            "id": new_id,
+            "candidate_id": candidate_id,
+            "sender": "hr",
+            "channel": body.channel,
+            "content": content,
+            "sent_at": timestamp,
+        }
+
+        messages.append(new_message)
+
+        candidate["last_message_at"] = timestamp
+
+        write_collection(
+            CANDIDATES_FILE,
+            "candidates",
+            candidates,
+        )
+
+        write_collection(
+            MESSAGES_FILE,
+            "messages",
+            messages,
+        )
+
+    return {
+        "status": "sent",
+        "message": new_message,
+    }
+
+
+# ============================================================
+# 11. ИЗМЕНЕНИЕ ЭТАПА НАЙМА
+# ============================================================
+
+@app.patch("/api/candidates/{candidate_id}/status")
+async def update_candidate_status(
+    candidate_id: int,
+    body: CandidateStatusUpdate,
+):
+    with DATA_LOCK:
+        candidates = read_collection(
+            CANDIDATES_FILE,
+            "candidates",
+        )
+
+        candidate = find_candidate(
+            candidates,
+            candidate_id,
+        )
+
+        if candidate is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Кандидат не найден",
+            )
+
+        candidate["status"] = body.status
+
+        write_collection(
+            CANDIDATES_FILE,
+            "candidates",
+            candidates,
+        )
+
+    return {
+        "status": "updated",
+        "candidate": candidate,
+    }
+
+# ============================================================
+# 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
+# ============================================================
+
+@app.post("/api/candidates/{candidate_id}/generate-reply")
+async def generate_candidate_reply(candidate_id: int):
+
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    candidate = find_candidate(candidates, candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    vacancies = read_collection(
+        VACANCIES_FILE,
+        "vacancies",
+    )
+
+    vacancy = next(
+        (
+            item
+            for item in vacancies
+            if item["id"] == candidate["vacancy_id"]
+        ),
+        None,
+    )
+
+    messages = read_collection(
+        MESSAGES_FILE,
+        "messages",
+    )
+
+    history = [
+        message
+        for message in messages
+        if message["candidate_id"] == candidate_id
+    ]
+
+    history.sort(key=lambda message: message["sent_at"])
+
+    if not history:
+        raise HTTPException(
+            status_code=400,
+            detail="История переписки пуста",
+        )
+
+    if history[-1]["sender"] != "candidate":
+        return {
+            "status": "skipped",
+            "reason": "Последнее сообщение отправлено HR",
+            "reply": None,
+        }
+
+    # Формируем контекст всей доступной истории.
+    chat_history = []
+
+    for message in history[-MAX_HISTORY:]:
+        role = (
+            "assistant"
+            if message["sender"] == "hr"
+            else "user"
+        )
+
+        chat_history.append(
+            f"{'HR' if role == 'assistant' else 'Кандидат'}: "
+            f"{message['content']}"
+        )
+
+    vacancy_context = ""
+
+    if vacancy:
+        vacancy_status = vacancy.get("status")
+
+        status_description = {
+            "active": "ОТКРЫТА",
+            "closed": "ЗАКРЫТА",
+        }.get(vacancy_status, "НЕИЗВЕСТЕН")
+
+        description = vacancy.get("description") or {}
+
+        if not isinstance(description, dict):
+            description = {}
+
+        responsibilities = description.get("responsibilities") or []
+        requirements = description.get("requirements") or []
+        conditions = description.get("conditions") or []
+
+        def format_items(items):
+            if not isinstance(items, list):
+                return "Не указано"
+
+            items = [str(item).strip() for item in items if str(item).strip()]
+
+            return "\n".join(f"- {item}" for item in items) if items else "Не указано"
+
+        vacancy_context = (
+            f"\nНазвание вакансии: {vacancy.get('title', 'Не указано')}"
+            f"\nСтатус вакансии: {status_description}"
+            f"\n\nОбязанности:\n{format_items(responsibilities)}"
+            f"\n\nТребования:\n{format_items(requirements)}"
+            f"\n\nУсловия:\n{format_items(conditions)}"
+        )
+
+    context = (
+        f"Имя кандидата: {candidate['name']}"
+        f"{vacancy_context}\n\n"
+        "История переписки:\n"
+        + "\n".join(chat_history)
+        + "\n\nПодготовь один ответ кандидату, "
+        "учитывая всю историю переписки."
+    )
+
+    try:
+        result = generate_reviewed_reply(context)
+
+        return {
+            "status": "generated",
+            "reply": result["reply"],
+        }
+
+    except Exception as error:
+        print(
+            f"[ERROR] Ошибка генерации ответа: {error}"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Не удалось сгенерировать ответ Qwen",
+        )
+
+# ============================================================
+# 12. СТАРЫЙ ТЕСТОВЫЙ ЧАТ С QWEN
+# ============================================================
+
 @app.post("/chat")
 async def chat(request: Request):
     data = await request.json()
@@ -117,9 +854,16 @@ async def chat(request: Request):
     user_message = (data.get("message") or "").strip()
 
     if not user_message:
-        return {"error": "Пустое сообщение"}
+        raise HTTPException(
+            status_code=400,
+            detail="Пустое сообщение",
+        )
 
-    append_message(session_id, "user", user_message)
+    append_message(
+        session_id,
+        "user",
+        user_message,
+    )
 
     async def stream():
         history = get_history(session_id)
@@ -134,16 +878,24 @@ async def chat(request: Request):
         )
 
         for chunk in completion:
-            token = chunk["choices"][0].get("delta", {}).get("content", "")
+            token = (
+                chunk["choices"][0]
+                .get("delta", {})
+                .get("content", "")
+            )
 
             if token:
                 full_response += token
 
                 yield (
-                    f"data: {json.dumps({'token': token})}\n\n"
+                    f"data: {json.dumps({'token': token}, ensure_ascii=False)}\n\n"
                 )
 
-        append_message(session_id, "assistant", full_response)
+        append_message(
+            session_id,
+            "assistant",
+            full_response,
+        )
 
         yield "data: [DONE]\n\n"
 
@@ -172,6 +924,10 @@ async def clear_history(session_id: str):
 
     return {"status": "cleared"}
 
+
+# ============================================================
+# 13. ПРОВЕРКА РАБОТЫ СЕРВЕРА
+# ============================================================
 
 @app.get("/health")
 async def health():
