@@ -13,6 +13,8 @@ const state = {
     selectedCandidate: null
 };
 
+let candidateSocket = null;
+let messagesLoadedForCandidateId = null;
 
 // ========================================
 // 2. ЭЛЕМЕНТЫ ИНТЕРФЕЙСА
@@ -93,6 +95,102 @@ function showScreen(screen) {
     screen.classList.add("active");
 }
 
+// ========================================
+// WEBSOCKET: СООБЩЕНИЯ КАНДИДАТА
+// ========================================
+
+function closeCandidateSocket() {
+    if (candidateSocket) {
+        candidateSocket.onclose = null;
+        candidateSocket.close();
+        candidateSocket = null;
+    }
+}
+
+function connectCandidateSocket(candidateId) {
+    closeCandidateSocket();
+
+    const protocol = window.location.protocol === "https:"
+        ? "wss:"
+        : "ws:";
+
+    const socketUrl =
+        `${protocol}//${window.location.host}` +
+        `/ws/candidates/${encodeURIComponent(candidateId)}`;
+
+    const socket = new WebSocket(socketUrl);
+    candidateSocket = socket;
+
+    socket.onopen = () => {
+        console.log("[WebSocket] Подключён к кандидату:", candidateId);
+    };
+
+    socket.onmessage = event => {
+        try {
+            const data = JSON.parse(event.data);
+
+            if (data.type !== "new_message" || !data.message) {
+                return;
+            }
+
+            const message = data.message;
+
+            if (
+                !state.selectedCandidate ||
+                state.selectedCandidate.id !== candidateId
+            ) {
+                return;
+            }
+
+            // Не добавляем сообщение повторно.
+            const alreadyExists = state.messages.some(
+                item => String(item.id) === String(message.id)
+            );
+
+            if (alreadyExists) {
+                return;
+            }
+
+            state.messages.push(message);
+
+            // Пока история загружается, просто сохраняем событие.
+            // После загрузки история объединится с ним.
+            if (messagesLoadedForCandidateId !== candidateId) {
+                return;
+            }
+
+            renderMessages(state.messages);
+
+            // Новое сообщение кандидата отменяет актуальность
+            // предыдущей генерации и запускает новую.
+            if (message.sender === "candidate") {
+                generationRequestId++;
+                messageInput.value = "";
+                setGenerating(false);
+
+                generateCandidateReply(candidateId);
+            }
+
+        } catch (error) {
+            console.error(
+                "[WebSocket] Ошибка обработки сообщения:",
+                error
+            );
+        }
+    };
+
+    socket.onerror = error => {
+        console.error("[WebSocket] Ошибка соединения:", error);
+    };
+
+    socket.onclose = () => {
+        if (candidateSocket === socket) {
+            candidateSocket = null;
+        }
+
+        console.log("[WebSocket] Соединение закрыто:", candidateId);
+    };
+}
 
 // ========================================
 // 5. ЗАГРУЗКА ВАКАНСИЙ
@@ -330,7 +428,11 @@ function renderCandidates(candidates) {
 
 
 async function openCandidate(candidate) {
-    // Отменяем возможность применить результат старой генерации
+    closeCandidateSocket();
+
+    messagesLoadedForCandidateId = null;
+    state.messages = [];
+    // Отменяем возможность применить результат старой генерации.
     generationRequestId++;
 
     // Очищаем старый черновик
@@ -357,6 +459,9 @@ async function openCandidate(candidate) {
     `;
 
     showScreen(chatScreen);
+
+    // Подключаемся к сообщениям выбранного кандидата.
+    connectCandidateSocket(candidate.id);
 
     await loadMessages(candidate.id);
 }
@@ -479,12 +584,27 @@ async function loadMessages(candidateId) {
             return;
         }
 
-        state.messages = data.messages || [];
+        // Объединяем историю с сообщениями, которые могли
+        // прийти через WebSocket во время загрузки.
+        const combinedMessages = [
+            ...(data.messages || []),
+            ...state.messages
+        ];
+
+        const uniqueMessages = new Map();
+
+        combinedMessages.forEach(message => {
+            uniqueMessages.set(String(message.id), message);
+        });
+
+        state.messages = Array.from(uniqueMessages.values());
+
+        messagesLoadedForCandidateId = candidateId;
 
         setDefaultMessageChannel();
         renderMessages(state.messages);
 
-        // После загрузки истории запускаем Qwen
+        // После загрузки истории запускаем Qwen.
         generateCandidateReply(candidateId);
 
     } catch (error) {
@@ -606,7 +726,8 @@ function renderMessages(messages) {
     const channelNames = {
         telegram: "Telegram",
         whatsapp: "WhatsApp",
-        email: "Email"
+        email: "Email",
+        vk: "ВКонтакте"
     };
 
     const sortedMessages = [...messages].sort((a, b) => {
@@ -751,10 +872,14 @@ chatCandidateStatus.addEventListener(
 // ========================================
 
 backToVacancies.addEventListener("click", () => {
+    closeCandidateSocket();
+    messagesLoadedForCandidateId = null;
     showScreen(vacanciesScreen);
 });
 
 backToCandidates.addEventListener("click", () => {
+    closeCandidateSocket();
+    messagesLoadedForCandidateId = null;
     showScreen(candidatesScreen);
 });
 
@@ -787,7 +912,8 @@ function setDefaultMessageChannel() {
     const availableChannels = [
         "telegram",
         "whatsapp",
-        "email"
+        "email",
+        "vk"
     ];
 
     if (

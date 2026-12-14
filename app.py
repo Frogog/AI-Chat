@@ -1,5 +1,9 @@
 """Backend AI0Chat: FastAPI, JSON-хранилище и локальная LLM."""
 
+import os
+
+from adapters.vk import VKAdapter
+
 import json
 import uuid
 import threading
@@ -8,12 +12,27 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from llama_cpp import Llama
 
+from contextlib import asynccontextmanager
+
+from core.bus import Bus
+from core.dispatcher import Dispatcher
+from core.ws_manager import WSManager
+import asyncio
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # ============================================================
 # 1. ПУТИ И НАСТРОЙКИ
@@ -31,6 +50,7 @@ MODEL_PATH = MODEL_DIR / MODEL_FILE
 VACANCIES_FILE = DATA_DIR / "vacancies.json"
 CANDIDATES_FILE = DATA_DIR / "candidates.json"
 MESSAGES_FILE = DATA_DIR / "messages.json"
+CHANNEL_LINKS_FILE = DATA_DIR / "channel_links.json"
 
 N_CTX = 4096
 N_GPU_LAYERS = -1
@@ -73,7 +93,7 @@ CANDIDATE_STATUSES = {
     "rejected",
 }
 
-CHANNELS = {"telegram", "whatsapp", "email"}
+CHANNELS = {"telegram", "whatsapp", "email", "vk"}
 
 # Защита операций чтения и записи JSON от одновременного доступа.
 DATA_LOCK = threading.RLock()
@@ -142,6 +162,29 @@ def write_collection(
         finally:
             if temporary_file.exists():
                 temporary_file.unlink()
+
+def find_channel_link(channel: str, chat_id: str):
+    """Находит привязку внешнего диалога к профилю кандидата."""
+    links = read_collection(CHANNEL_LINKS_FILE, "links")
+
+    return next(
+        (
+            link for link in links
+            if link["channel"] == channel
+            and link["chat_id"] == chat_id
+        ),
+        None
+    )
+
+
+def get_candidate_channel_links(candidate_id: int):
+    """Возвращает все внешние диалоги кандидата."""
+    links = read_collection(CHANNEL_LINKS_FILE, "links")
+
+    return [
+        link for link in links
+        if link["candidate_id"] == candidate_id
+    ]
 
 
 def get_current_timestamp():
@@ -444,7 +487,9 @@ def append_message(session_id, role, content):
 
 class MessageCreate(BaseModel):
     content: str = Field(min_length=1)
-    channel: Literal["telegram", "whatsapp", "email"]
+    channel: Literal["telegram", "whatsapp", "email", "vk"]
+    chat_id: str | None = None
+    external_id: str | None = None
 
 
 class CandidateStatusUpdate(BaseModel):
@@ -459,10 +504,65 @@ class CandidateStatusUpdate(BaseModel):
 
 
 # ============================================================
-# 6. FASTAPI
+# 6. FASTAPI И ОБРАБОТКА ВХОДЯЩИХ СООБЩЕНИЙ
 # ============================================================
 
-app = FastAPI(title="AI0Chat API")
+bus = Bus()
+ws_manager = WSManager()
+
+dispatcher = Dispatcher(
+    bus=bus,
+    ws_manager=ws_manager,
+    read_collection=read_collection,
+    write_collection=write_collection,
+    find_channel_link=find_channel_link,
+    find_candidate=find_candidate,
+    messages_file=MESSAGES_FILE,
+    candidates_file=CANDIDATES_FILE,
+    data_lock=DATA_LOCK,
+)
+
+vk_adapter = None
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global vk_adapter
+
+    await dispatcher.start()
+
+    try:
+        token = os.getenv("TOKEN")
+        group_id = os.getenv("GROUP_ID")
+
+        if token and group_id:
+            loop = asyncio.get_running_loop()
+
+            vk_adapter = VKAdapter(
+                token=token,
+                group_id=int(group_id),
+                bus=bus,
+                loop=loop,
+            )
+
+            await vk_adapter.start()
+            print("[OK] VK adapter started")
+        else:
+            print("[WARNING] VK adapter не запущен: нет TOKEN или GROUP_ID")
+
+        yield
+
+    finally:
+        if vk_adapter is not None:
+            await vk_adapter.stop()
+            vk_adapter = None
+
+        await dispatcher.stop()
+
+
+app = FastAPI(
+    title="AI0Chat API",
+    lifespan=lifespan,
+)
 
 app.mount(
     "/static",
@@ -470,6 +570,35 @@ app.mount(
     name="static",
 )
 
+@app.websocket("/ws/candidates/{candidate_id}")
+async def candidate_websocket(
+    websocket: WebSocket,
+    candidate_id: int,
+):
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    candidate = find_candidate(candidates, candidate_id)
+
+    if candidate is None:
+        await websocket.close(code=1008)
+        return
+
+    await ws_manager.connect(candidate_id, websocket)
+
+    try:
+        while True:
+            # Поддерживаем соединение открытым.
+            # Клиент может отправлять служебные сообщения.
+            await websocket.receive_text()
+
+    except WebSocketDisconnect:
+        pass
+
+    finally:
+        await ws_manager.disconnect(candidate_id, websocket)
 
 @app.get("/")
 async def index():
