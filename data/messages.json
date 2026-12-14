@@ -215,36 +215,6 @@
             "external_id": "79",
             "content": "здарова",
             "sent_at": "2026-12-14T15:35:50.298165+00:00"
-        },
-        {
-            "id": 3016,
-            "candidate_id": 204,
-            "sender": "candidate",
-            "channel": "vk",
-            "chat_id": "vk:308542065",
-            "external_id": "80",
-            "content": "ну привет",
-            "sent_at": "2026-12-14T15:36:32.643823+00:00"
-        },
-        {
-            "id": 3017,
-            "candidate_id": 204,
-            "sender": "candidate",
-            "channel": "vk",
-            "chat_id": "vk:308542065",
-            "external_id": "81",
-            "content": "ты как там брат",
-            "sent_at": "2026-12-14T15:37:16.222185+00:00"
-        },
-        {
-            "id": 3018,
-            "candidate_id": 204,
-            "sender": "candidate",
-            "channel": "vk",
-            "chat_id": "vk:308542065",
-            "external_id": "82",
-            "content": "аваыав",
-            "sent_at": "2026-12-14T15:37:38.352238+00:00"
         }
     ]
 }

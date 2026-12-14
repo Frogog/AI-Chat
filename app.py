@@ -735,16 +735,71 @@ async def create_candidate_message(
             detail="Сообщение не может быть пустым",
         )
 
+    # Проверяем кандидата.
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    candidate = find_candidate(candidates, candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    chat_id = body.chat_id
+
+    # Для VK находим привязанный диалог кандидата.
+    if body.channel == "vk":
+        links = get_candidate_channel_links(candidate_id)
+
+        vk_link = next(
+            (
+                link for link in links
+                if link["channel"] == "vk"
+            ),
+            None,
+        )
+
+        if vk_link is None:
+            raise HTTPException(
+                status_code=400,
+                detail="У кандидата нет привязанного VK-диалога",
+            )
+
+        chat_id = vk_link["chat_id"]
+
+        if vk_adapter is None:
+            raise HTTPException(
+                status_code=503,
+                detail="VK-адаптер не запущен",
+            )
+
+        # Отправляем сообщение через VK.
+        try:
+            await vk_adapter.send(
+                chat_id=chat_id,
+                text=content,
+            )
+
+        except Exception as error:
+            print(f"[ERROR] Ошибка отправки VK: {error}")
+
+            raise HTTPException(
+                status_code=502,
+                detail="Не удалось отправить сообщение через VK",
+            )
+
+    # Сохраняем сообщение только после успешной отправки.
     with DATA_LOCK:
         candidates = read_collection(
             CANDIDATES_FILE,
             "candidates",
         )
 
-        candidate = find_candidate(
-            candidates,
-            candidate_id,
-        )
+        candidate = find_candidate(candidates, candidate_id)
 
         if candidate is None:
             raise HTTPException(
@@ -758,7 +813,11 @@ async def create_candidate_message(
         )
 
         new_id = max(
-            (message["id"] for message in messages),
+            (
+                message["id"]
+                for message in messages
+                if isinstance(message.get("id"), int)
+            ),
             default=0,
         ) + 1
 
@@ -769,6 +828,8 @@ async def create_candidate_message(
             "candidate_id": candidate_id,
             "sender": "hr",
             "channel": body.channel,
+            "chat_id": chat_id,
+            "external_id": body.external_id,
             "content": content,
             "sent_at": timestamp,
         }
@@ -793,6 +854,7 @@ async def create_candidate_message(
         "status": "sent",
         "message": new_message,
     }
+
 
 
 # ============================================================

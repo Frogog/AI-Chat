@@ -100,7 +100,7 @@ def send_message(vk, peer_id: int, text: str, attachment: str = None, keyboard: 
     except Exception as e:
         print(f"[Ошибка] Не удалось отправить сообщение: {e}")
         return None
-ыфвфывв
+
 if __name__ == '__main__':
 
     # [Ничего]
