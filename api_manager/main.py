@@ -8,6 +8,7 @@ from storage import JsonStorage
 from ws import WSManager
 from dispatcher import run_dispatcher
 from adapters.vk import VKAdapter
+from adapters.tg import TelegramAdapter
 # from models import Message
 import json
 import os
@@ -32,9 +33,11 @@ logger.setLevel(logging.DEBUG)
 # GROUP_ID = 123456789
 load_dotenv()
 
-TOKEN = os.getenv("TOKEN")
+
+TG_TOKEN = os.getenv('TG_TOKEN')
+VK_TOKEN  = os.getenv('VK_TOKEN')
 GROUP_ID = os.getenv("GROUP_ID")  # ID вашего сообщества (число)
-logger.debug(f"TOKEN: {TOKEN}")
+
 logger.debug(f"GROUP_ID: {GROUP_ID}")
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
@@ -50,13 +53,21 @@ adapters: dict = {}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     loop = asyncio.get_running_loop()
-    vk = VKAdapter(TOKEN, GROUP_ID, bus, loop)
+
+    vk = VKAdapter(VK_TOKEN, GROUP_ID, bus, loop)
     adapters["vk"] = vk
     await vk.start()
+
+    tg = TelegramAdapter(TG_TOKEN, bus)
+    adapters["tg"] = tg
+    await tg.start()
+
+
     task = asyncio.create_task(run_dispatcher(bus, storage, ws_manager))
     logger.debug("ВК")
     yield
     task.cancel()
+    await tg.stop()
 
 app = FastAPI(lifespan=lifespan)
 
