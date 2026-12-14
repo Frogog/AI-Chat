@@ -1,5 +1,3 @@
-
-
 import vk_api
 from vk_api.bot_longpoll import VkBotLongPoll, VkBotEventType
 from vk_api.utils import get_random_id
@@ -102,8 +100,6 @@ def send_message(vk, peer_id: int, text: str, attachment: str = None, keyboard: 
         return None
 
 if __name__ == '__main__':
-
-    # [Ничего]
 
     # main()
     vk_session = vk_api.VkApi(token=TOKEN)

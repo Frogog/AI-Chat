@@ -448,5 +448,27 @@
     "timestamp": "2026-12-13T22:20:41.079266+00:00",
     "direction": "out",
     "external_id": "460450332"
+  },
+  {
+    "id": "d0af4ad2-331e-4823-97e8-ade29318db3d",
+    "channel": "tg",
+    "chat_id": 528697557,
+    "user_id": 528697557,
+    "user_name": "Rainbow Ray (Виктория Кравец)",
+    "text": "Привет!",
+    "timestamp": "2026-12-14T16:41:44.611084+00:00",
+    "direction": "in",
+    "external_id": "2"
+  },
+  {
+    "id": "84ffe877-f034-4cd0-b87d-b7f7d12a323b",
+    "channel": "tg",
+    "chat_id": 528697557,
+    "user_id": 528697557,
+    "user_name": "Rainbow Ray (Виктория Кравец)",
+    "text": "Приветтт!!",
+    "timestamp": "2026-12-14T16:42:34.051268+00:00",
+    "direction": "in",
+    "external_id": "4"
   }
 ]
