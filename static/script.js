@@ -27,6 +27,7 @@ const chatScreen = document.getElementById("chatScreen");
 const messagesList = document.getElementById("messages");
 const messageInput = document.getElementById("messageInput");
 const sendMessageBtn = document.getElementById("sendMessageBtn");
+const generateReplyBtn = document.getElementById("generateReplyBtn");
 
 const vacanciesList = document.getElementById("vacanciesList");
 const vacancySearch = document.getElementById("vacancySearch");
@@ -46,6 +47,7 @@ let generationRequestId = 0;
 function setGenerating(isGenerating) {
     messageInput.disabled = isGenerating;
     sendMessageBtn.disabled = isGenerating;
+    generateReplyBtn.disabled = isGenerating;
 
     const inputFrame = document.getElementById("messageInputFrame");
 
@@ -55,9 +57,27 @@ function setGenerating(isGenerating) {
 
     if (isGenerating) {
         messageInput.placeholder = "Qwen генерирует ответ...";
+        generateReplyBtn.textContent = "Qwen генерирует...";
     } else {
         messageInput.placeholder = "Напишите сообщение...";
+        generateReplyBtn.textContent = "✨ Сгенерировать ответ";
     }
+}
+
+function updateGenerateButtonState() {
+    if (!state.selectedCandidate || messagesLoadedForCandidateId === null) {
+        generateReplyBtn.disabled = true;
+        return;
+    }
+
+    const sortedMessages = [...state.messages].sort(
+        (a, b) => new Date(a.sent_at) - new Date(b.sent_at)
+    );
+
+    const lastMessage = sortedMessages[sortedMessages.length - 1];
+
+    generateReplyBtn.disabled =
+        !lastMessage || lastMessage.sender !== "candidate";
 }
 
 // ========================================
@@ -161,15 +181,13 @@ function connectCandidateSocket(candidateId) {
 
             renderMessages(state.messages);
 
-            // Новое сообщение кандидата отменяет актуальность
-            // предыдущей генерации и запускает новую.
+            // Новое сообщение отменяет актуальность предыдущей генерации.
             if (message.sender === "candidate") {
                 generationRequestId++;
-                messageInput.value = "";
                 setGenerating(false);
-
-                generateCandidateReply(candidateId);
             }
+
+            updateGenerateButtonState();
 
         } catch (error) {
             console.error(
@@ -603,9 +621,7 @@ async function loadMessages(candidateId) {
 
         setDefaultMessageChannel();
         renderMessages(state.messages);
-
-        // После загрузки истории запускаем Qwen.
-        generateCandidateReply(candidateId);
+        updateGenerateButtonState();
 
     } catch (error) {
         console.error("Ошибка загрузки сообщений:", error);
@@ -639,7 +655,6 @@ async function generateCandidateReply(candidateId) {
     const requestId = ++generationRequestId;
 
     // Показываем, что Qwen работает
-    messageInput.value = "";
     setGenerating(true);
 
     try {
@@ -710,6 +725,7 @@ async function generateCandidateReply(candidateId) {
             state.selectedCandidate.id === candidateId
         ) {
             setGenerating(false);
+            updateGenerateButtonState();
         }
     }
 }
@@ -813,6 +829,7 @@ async function sendMessage() {
 
         // Перерисовываем чат
         renderMessages(state.messages);
+        updateGenerateButtonState();
 
         // Очищаем поле только после успешного сохранения
         messageInput.value = "";
@@ -883,6 +900,11 @@ backToCandidates.addEventListener("click", () => {
     showScreen(candidatesScreen);
 });
 
+generateReplyBtn.addEventListener("click", () => {
+    if (state.selectedCandidate) {
+        generateCandidateReply(state.selectedCandidate.id);
+    }
+});
 
 // ========================================
 // 14. ПОИСК

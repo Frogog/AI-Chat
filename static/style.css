@@ -782,3 +782,43 @@ button {
         animation: none;
     }
 }
+
+
+/* ========================================
+   КНОПКА ГЕНЕРАЦИИ QWEN
+======================================== */
+
+.chat-input-container #generateReplyBtn {
+    background: #f0edff;
+    color: #6955d9;
+    border: 1px solid #d8d0ff;
+    border-radius: 9px;
+    height: 43px;
+    padding: 0 18px;
+    white-space: nowrap;
+    font-size: 13px;
+    font-weight: 600;
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.chat-input-container #generateReplyBtn:hover {
+    background: #e5dfff;
+    border-color: #bdb0ff;
+}
+
+.chat-input-container #generateReplyBtn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.chat-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex-shrink: 0;
+    width: 190px;
+}
+
+.chat-actions button {
+    width: 100%;
+}

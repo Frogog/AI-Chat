@@ -87,6 +87,14 @@
             "status": "not_viewed",
             "applied_at": "2026-11-22",
             "last_message_at": "2026-12-14T16:53:28Z"
+        },
+        {
+            "id": 205,
+            "vacancy_id": 2,
+            "name": "Вика",
+            "status": "not_viewed",
+            "applied_at": "2026-11-22",
+            "last_message_at": "2026-12-14T17:12:01.768321+00:00"
         }
     ]
 }

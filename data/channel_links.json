@@ -17,6 +17,12 @@
             "candidate_id": 204,
             "channel": "vk",
             "chat_id": "vk:308542065"
+        },
+        {
+            "id": 4,
+            "candidate_id": 205,
+            "channel": "vk",
+            "chat_id": "vk:460450332"
         }
     ]
 }
