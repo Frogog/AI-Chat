@@ -935,8 +935,13 @@ function searchVacancies() {
 async function openVacancy(vacancy) {
     state.selectedVacancy = vacancy;
 
-    candidatesTitle.textContent = "Кандидаты";
-    candidatesSubtitle.textContent = vacancy.title;
+    candidatesTitle.textContent = vacancy.title;
+    candidatesSubtitle.textContent = "Кандидаты";
+
+
+        // Сначала рисуем панель вакансии
+    renderVacancyInfo(vacancy);
+
 
     showScreen(candidatesScreen);
 
@@ -1569,5 +1574,62 @@ function setDefaultMessageChannel() {
         messageChannel.value = "telegram";
     }
 }
+
+
+
+// ========================================
+// ОТОБРАЖЕНИЕ ИНФОРМАЦИИ О ВАКАНСИИ
+// ========================================
+
+function renderVacancyInfo(vacancy) {
+    const panel = document.getElementById("vacancyInfoPanel");
+
+    if (!panel) return;
+
+    const description = vacancy.description || {};
+    const responsibilities = description.responsibilities || [];
+    const requirements = description.requirements || [];
+    const conditions = description.conditions || [];
+
+    const statusText = vacancy.status === "active" ? "Активна" : "Закрыта";
+    const statusClass =
+        vacancy.status === "active" ? "status-active" : "status-closed";
+
+    const sectionHTML = (title, items) => {
+        if (!Array.isArray(items) || items.length === 0) return "";
+
+        return `
+            <div class="vacancy-info-section">
+                <h3>${escapeHTML(title)}</h3>
+                <ul>
+                    ${items.map(item =>
+                        `<li>${escapeHTML(item)}</li>`
+                    ).join("")}
+                </ul>
+            </div>
+        `;
+    };
+
+    panel.innerHTML = `
+        <div class="vacancy-info-meta">
+            <span class="vacancy-status ${statusClass}">
+                ${statusText}
+            </span>
+            ${vacancy.created_at
+                ? `<span>Создана: ${escapeHTML(formatDate(vacancy.created_at))}</span>`
+                : ""}
+            <span>Кандидатов: ${Number(vacancy.candidates_count) || 0}</span>
+        </div>
+
+        ${sectionHTML("Обязанности", responsibilities)}
+        ${sectionHTML("Требования", requirements)}
+        ${sectionHTML("Условия", conditions)}
+    `;
+}
+
+
+
+
+
 
 initApp();

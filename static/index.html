@@ -8,177 +8,193 @@
 </head>
 <body>
 
-    <div class="app-container">
+<div class="app-container">
 
-        <!-- Общая шапка -->
+    <!-- Общая шапка -->
 
-        <header class="app-header">
-            <div class="logo">
-                <span class="logo-icon">AI</span>
-                <span>AI-Chat</span>
+    <header class="app-header">
+        <div class="logo">
+            <span class="logo-icon">AI</span>
+            <span>AI-Chat</span>
+        </div>
+
+        <div class="header-caption">HR Communication Platform</div>
+
+        <button class="inbox-button" id="openInboxBtn" type="button">
+            <span>Входящие</span>
+            <span class="inbox-count" id="inboxCount">0</span>
+        </button>
+    </header>
+
+    <main class="app-content">
+
+        <!-- ЭКРАН 1: ВАКАНСИИ -->
+        <section id="vacanciesScreen" class="screen active">
+
+            <div class="page-heading">
+                <div>
+                    <h1>Вакансии</h1>
+                    <p>Управление вакансиями и общение с кандидатами</p>
+                </div>
             </div>
 
-            <div class="header-caption">HR Communication Platform</div>
-
-            <button class="inbox-button" id="openInboxBtn" type="button">
-                <span>Входящие</span>
-                <span class="inbox-count" id="inboxCount">0</span>
-            </button>
-        </header>
-
-        <main class="app-content">
-
-            <!-- ЭКРАН 1: ВАКАНСИИ -->
-            <section id="vacanciesScreen" class="screen active">
-
-                <div class="page-heading">
-                    <div>
-                        <h1>Вакансии</h1>
-                        <p>Управление вакансиями и общение с кандидатами</p>
-                    </div>
-                </div>
-
-                <div class="search-container">
-                    <span class="search-icon">⌕</span>
-                    <input
+            <div class="search-container">
+                <span class="search-icon">⌕</span>
+                <input
                         type="text"
                         id="vacancySearch"
                         placeholder="Поиск вакансии..."
                         autocomplete="off"
-                    >
-                </div>
+                >
+            </div>
 
-                <div id="vacanciesList" class="vacancies-list">
-                    <div class="loading-state">
-                        Загрузка вакансий...
+            <div id="vacanciesList" class="vacancies-list">
+                <div class="loading-state">
+                    Загрузка вакансий...
+                </div>
+            </div>
+
+        </section>
+
+        <!-- ЭКРАН 2: ВХОДЯЩИЕ -->
+        <section id="inboxScreen" class="screen">
+
+            <button class="back-button" id="backFromInbox">
+                ← Назад к вакансиям
+            </button>
+
+            <div class="page-heading">
+                <div>
+                    <h1>Входящие</h1>
+                    <p>Люди, которые написали нашим ботам</p>
+                </div>
+            </div>
+
+            <div class="inbox-layout">
+
+                <!-- ЛЕВАЯ КОЛОНКА: СПИСОК ОБРАЩЕНИЙ -->
+                <div class="inbox-sidebar">
+                    <div class="inbox-sidebar-heading">
+                        Обращения
                     </div>
-                </div>
 
-            </section>
-
-            <!-- ЭКРАН 2: ВХОДЯЩИЕ -->
-            <section id="inboxScreen" class="screen">
-
-                <button class="back-button" id="backFromInbox">
-                    ← Назад к вакансиям
-                </button>
-
-                <div class="page-heading">
-                    <div>
-                        <h1>Входящие</h1>
-                        <p>Люди, которые написали нашим ботам</p>
-                    </div>
-                </div>
-
-                <div class="inbox-layout">
-
-                    <!-- ЛЕВАЯ КОЛОНКА: СПИСОК ОБРАЩЕНИЙ -->
-                    <div class="inbox-sidebar">
-                        <div class="inbox-sidebar-heading">
-                            Обращения
+                    <div id="inboxList" class="inbox-list">
+                        <div class="loading-state">
+                            Загрузка входящих обращений...
                         </div>
-
-                        <div id="inboxList" class="inbox-list">
-                            <div class="loading-state">
-                                Загрузка входящих обращений...
-                            </div>
-                        </div>
                     </div>
+                </div>
 
-                    <!-- ПРАВАЯ КОЛОНКА: ПЕРЕПИСКА -->
-                    <div class="inbox-chat" id="inboxChat">
+                <!-- ПРАВАЯ КОЛОНКА: ПЕРЕПИСКА -->
+                <div class="inbox-chat" id="inboxChat">
 
-                        <div class="inbox-chat-empty">
-                            <div class="inbox-chat-empty-icon">✉</div>
-                            <h3>Выберите обращение</h3>
-                            <p>Здесь появится переписка с выбранным человеком</p>
-                        </div>
-
+                    <div class="inbox-chat-empty">
+                        <div class="inbox-chat-empty-icon">✉</div>
+                        <h3>Выберите обращение</h3>
+                        <p>Здесь появится переписка с выбранным человеком</p>
                     </div>
 
                 </div>
 
-            </section>
+            </div>
 
-            <!-- ЭКРАН 2: КАНДИДАТЫ -->
-            <section id="candidatesScreen" class="screen">
+        </section>
 
-                <button class="back-button" id="backToVacancies">
-                    ← Назад к вакансиям
-                </button>
+        <!-- ЭКРАН 2: КАНДИДАТЫ -->
+        <section id="candidatesScreen" class="screen">
 
-                <div class="page-heading">
-                    <div>
-                        <h1 id="candidatesTitle">Кандидаты</h1>
-                        <p id="candidatesSubtitle"></p>
+            <button class="back-button" id="backToVacancies">
+                ← Назад к вакансиям
+            </button>
+
+            <div class="page-heading">
+                <div>
+                    <h1 id="candidatesTitle">Кандидаты</h1>
+                    <p id="candidatesSubtitle"></p>
+                </div>
+            </div>
+
+
+            <div class="candidates-layout">
+
+                <!-- ЛЕВАЯ КОЛОНКА: ИНФОРМАЦИЯ О ВАКАНСИИ -->
+                <aside class="vacancy-info-panel" id="vacancyInfoPanel">
+                    <div class="loading-state">Загрузка вакансии...</div>
+                </aside>
+
+                <!-- ПРАВАЯ КОЛОНКА: КАНДИДАТЫ -->
+                <div class="candidates-main">
+                    <div id="candidatesList" class="candidates-list">
                     </div>
                 </div>
 
-                <div id="candidatesList" class="candidates-list">
-                </div>
+            </div>
 
-            </section>
+            <!--                <div id="candidatesList" class="candidates-list">-->
+            <!--                </div>-->
+
+        </section>
 
 
-            <!-- ЭКРАН 3: ЧАТ -->
-            <section id="chatScreen" class="screen">
+        <!-- ЭКРАН 3: ЧАТ -->
+        <section id="chatScreen" class="screen">
 
-                <button class="back-button" id="backToCandidates">
-                    ← Назад к кандидатам
-                </button>
+            <button class="back-button" id="backToCandidates">
+                ← Назад к кандидатам
+            </button>
 
-                <div class="chat-header">
-                    <div>
-                        <h2 id="chatCandidateName">Имя кандидата</h2>
-                        <select id="chatCandidateStatus" class="chat-status-select">
-                            <option value="not_viewed">Не просмотрен</option>
-                            <option value="resume_review">Рассмотрение резюме</option>
-                            <option value="interview">Собеседование</option>
-                            <option value="offer">Оффер</option>
-                            <option value="accepted">Принят</option>
-                            <option value="rejected">Отказ</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div id="messages" class="messages-list">
-                </div>
-
-                <div class="chat-input-container">
-                    <select id="messageChannel" class="message-channel">
-                        <option value="vk">VK</option>
-                        <option value="telegram">Telegram</option>
-                        <option value="whatsapp">WhatsApp</option>
-                        <option value="email">Email</option>
+            <div class="chat-header">
+                <div>
+                    <h2 id="chatCandidateName">Имя кандидата</h2>
+                    <select id="chatCandidateStatus" class="chat-status-select">
+                        <option value="not_viewed">Не просмотрен</option>
+                        <option value="resume_review">Рассмотрение резюме</option>
+                        <option value="interview">Собеседование</option>
+                        <option value="offer">Оффер</option>
+                        <option value="accepted">Принят</option>
+                        <option value="rejected">Отказ</option>
                     </select>
-                    <div class="message-input-frame" id="messageInputFrame">
-                        <textarea
-                            id="messageInput"
-                            class="message-input"
-                            placeholder="Напишите сообщение..."
-                            rows="5"
-                        ></textarea>
-                    </div>
-                    <div class="chat-actions">
-                        <button id="sendMessageBtn" type="button">
-                            Отправить
-                        </button>
-                        <button id="generateReplyBtn" type="button">
-                            Сгенерировать ответ
-                        </button>
-                    </div>
                 </div>
+            </div>
 
-            </section>
+            <div id="messages" class="messages-list">
+            </div>
 
-        </main>
+            <div class="chat-input-container">
+                <select id="messageChannel" class="message-channel">
+                    <option value="vk">VK</option>
+                    <option value="telegram">Telegram</option>
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="email">Email</option>
+                </select>
+                <div class="message-input-frame" id="messageInputFrame">
+                        <textarea
+                                id="messageInput"
+                                class="message-input"
+                                placeholder="Напишите сообщение..."
+                                rows="5"
+                        ></textarea>
+                </div>
+                <div class="chat-actions">
+                    <button id="sendMessageBtn" type="button">
+                        Отправить
+                    </button>
+                    <button id="generateReplyBtn" type="button">
+                        Сгенерировать ответ
+                    </button>
+                </div>
+            </div>
 
-        <footer class="app-footer">
-            AI-Chat · HR Communication Platform
-        </footer>
+        </section>
 
-    </div>
-    <!-- ОКНО СОЗДАНИЯ КАНДИДАТА ИЗ ВХОДЯЩИХ -->
+    </main>
+
+    <footer class="app-footer">
+        AI-Chat · HR Communication Platform
+    </footer>
+
+</div>
+<!-- ОКНО СОЗДАНИЯ КАНДИДАТА ИЗ ВХОДЯЩИХ -->
 <div id="createInboxCandidateModal" class="modal-overlay hidden">
 
     <div class="modal-content">
@@ -187,9 +203,9 @@
             <h2>Новый кандидат</h2>
 
             <button
-                type="button"
-                class="modal-close"
-                id="closeCreateInboxCandidate"
+                    type="button"
+                    class="modal-close"
+                    id="closeCreateInboxCandidate"
             >
                 ×
             </button>
@@ -210,9 +226,9 @@
             </label>
 
             <input
-                type="text"
-                id="inboxCandidateName"
-                placeholder="Введите имя кандидата"
+                    type="text"
+                    id="inboxCandidateName"
+                    placeholder="Введите имя кандидата"
             >
 
         </div>
@@ -220,17 +236,17 @@
         <div class="modal-footer">
 
             <button
-                type="button"
-                class="secondary-button"
-                id="cancelCreateInboxCandidate"
+                    type="button"
+                    class="secondary-button"
+                    id="cancelCreateInboxCandidate"
             >
                 Отмена
             </button>
 
             <button
-                type="button"
-                class="primary-button"
-                id="confirmCreateInboxCandidate"
+                    type="button"
+                    class="primary-button"
+                    id="confirmCreateInboxCandidate"
             >
                 Создать и привязать
             </button>
@@ -250,9 +266,9 @@
             <h2>Привязать к кандидату</h2>
 
             <button
-                type="button"
-                class="modal-close"
-                id="closeLinkInboxCandidate"
+                    type="button"
+                    class="modal-close"
+                    id="closeLinkInboxCandidate"
             >
                 ×
             </button>
@@ -281,18 +297,18 @@
         <div class="modal-footer">
 
             <button
-                type="button"
-                class="secondary-button"
-                id="cancelLinkInboxCandidate"
+                    type="button"
+                    class="secondary-button"
+                    id="cancelLinkInboxCandidate"
             >
                 Отмена
             </button>
 
             <button
-                type="button"
-                class="primary-button"
-                id="confirmLinkInboxCandidate"
-                disabled
+                    type="button"
+                    class="primary-button"
+                    id="confirmLinkInboxCandidate"
+                    disabled
             >
                 Привязать
             </button>
@@ -303,7 +319,7 @@
 
 </div>
 
-    <script src="/static/script.js"></script>
+<script src="/static/script.js"></script>
 
 </body>
 </html>
