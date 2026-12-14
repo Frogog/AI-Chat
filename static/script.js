@@ -9,8 +9,10 @@ const state = {
     vacancies: [],
     candidates: [],
     messages: [],
+    inbox: [],
     selectedVacancy: null,
-    selectedCandidate: null
+    selectedCandidate: null,
+    selectedInboxIndex: null
 };
 
 let candidateSocket = null;
@@ -23,6 +25,13 @@ let messagesLoadedForCandidateId = null;
 const vacanciesScreen = document.getElementById("vacanciesScreen");
 const candidatesScreen = document.getElementById("candidatesScreen");
 const chatScreen = document.getElementById("chatScreen");
+
+const inboxScreen = document.getElementById("inboxScreen");
+const inboxList = document.getElementById("inboxList");
+
+const openInboxBtn = document.getElementById("openInboxBtn");
+const inboxCount = document.getElementById("inboxCount");
+const backFromInbox = document.getElementById("backFromInbox");
 
 const messagesList = document.getElementById("messages");
 const messageInput = document.getElementById("messageInput");
@@ -41,6 +50,35 @@ const backToCandidates = document.getElementById("backToCandidates");
 
 const messageChannel = document.getElementById("messageChannel");
 const chatCandidateStatus = document.getElementById("chatCandidateStatus");
+
+const createInboxCandidateModal = document.getElementById("createInboxCandidateModal");
+
+const inboxCandidateVacancy = document.getElementById("inboxCandidateVacancy");
+
+const inboxCandidateName = document.getElementById("inboxCandidateName");
+
+const createInboxCandidateBtn = document.getElementById("createInboxCandidate");
+
+const closeCreateInboxCandidate = document.getElementById("closeCreateInboxCandidate");
+
+const cancelCreateInboxCandidate = document.getElementById("cancelCreateInboxCandidate");
+
+const confirmCreateInboxCandidate = document.getElementById("confirmCreateInboxCandidate");
+
+// Элементы окна привязки к существующему кандидату
+
+const linkInboxCandidateModal = document.getElementById("linkInboxCandidateModal");
+
+const linkInboxVacancy = document.getElementById("linkInboxVacancy");
+
+const linkInboxCandidateSelect = document.getElementById("linkInboxCandidateSelect");
+
+const closeLinkInboxCandidate = document.getElementById("closeLinkInboxCandidate");
+
+const cancelLinkInboxCandidate = document.getElementById("cancelLinkInboxCandidate");
+
+const confirmLinkInboxCandidate = document.getElementById("confirmLinkInboxCandidate");
+
 // Защита от устаревших ответов Qwen
 let generationRequestId = 0;
 
@@ -247,6 +285,570 @@ async function loadVacancies() {
     }
 }
 
+// ========================================
+// ЗАГРУЗКА ВХОДЯЩИХ ОБРАЩЕНИЙ
+// ========================================
+
+async function loadInbox() {
+    inboxList.innerHTML = `
+        <div class="loading-state">
+            Загрузка входящих обращений...
+        </div>
+    `;
+
+    try {
+        const response = await fetch("/api/inbox");
+
+        if (!response.ok) {
+            throw new Error(`Ошибка сервера: ${response.status}`);
+        }
+
+        const data = await response.json();
+
+        state.inbox = data.inbox || [];
+
+        renderInbox(state.inbox);
+        updateInboxCount(data.count);
+
+    } catch (error) {
+        console.error("Ошибка загрузки входящих:", error);
+
+        inboxList.innerHTML = `
+            <div class="error-state">
+                Не удалось загрузить входящие обращения.
+            </div>
+        `;
+    }
+}
+
+
+// ========================================
+// ОБНОВЛЕНИЕ СЧЁТЧИКА ВХОДЯЩИХ
+// ========================================
+
+async function updateInboxCount(count = null) {
+    try {
+        if (count === null) {
+            const response = await fetch("/api/inbox/count");
+
+            if (!response.ok) {
+                throw new Error("Не удалось получить счётчик");
+            }
+
+            const data = await response.json();
+            count = data.count;
+        }
+
+        inboxCount.textContent = Number(count) || 0;
+
+    } catch (error) {
+        console.error("Ошибка обновления счётчика:", error);
+    }
+}
+
+
+// ========================================
+// ОТОБРАЖЕНИЕ СПИСКА ВХОДЯЩИХ
+// ========================================
+
+function renderInbox(inbox) {
+    if (!inbox.length) {
+        inboxList.innerHTML = `
+            <div class="empty-state">
+                Новых обращений пока нет.
+            </div>
+        `;
+        return;
+    }
+
+    inboxList.innerHTML = inbox.map((item, index) => `
+        <div
+            class="inbox-card"
+            data-inbox-index="${index}"
+        >
+            <div class="inbox-card-top">
+                <strong>
+                    ${escapeInboxHTML(item.user_name || item.user_id || "Неизвестный пользователь")}
+                </strong>
+
+                <span class="inbox-card-channel">
+                    ${escapeInboxHTML(item.channel)}
+                </span>
+            </div>
+
+            <div class="inbox-card-time">
+                ${formatInboxDate(item.last_message_at)}
+            </div>
+
+            <div class="inbox-card-message">
+                ${escapeInboxHTML(item.last_message || "")}
+            </div>
+        </div>
+    `).join("");
+
+    inboxList.querySelectorAll(".inbox-card").forEach(card => {
+        card.addEventListener("click", () => {
+            const index = Number(card.dataset.inboxIndex);
+            openInboxConversation(index);
+        });
+    });
+}
+
+
+// ========================================
+// ЗАЩИТА ТЕКСТА ОТ HTML-ВСТАВОК
+// ========================================
+
+function escapeInboxHTML(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#039;"
+    })[char]);
+}
+
+
+// ========================================
+// ФОРМАТИРОВАНИЕ ДАТЫ
+// ========================================
+
+function formatInboxDate(value) {
+    if (!value) return "";
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) return "";
+
+    return date.toLocaleString("ru-RU", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit"
+    });
+}
+
+
+// ========================================
+// ОТКРЫТИЕ ПЕРЕПИСКИ ВХОДЯЩЕГО
+// ========================================
+
+function openInboxConversation(index) {
+    const item = state.inbox[index];
+
+    if (!item) return;
+    state.selectedInboxIndex = index;
+
+    inboxList.querySelectorAll(".inbox-card").forEach(card => {
+        card.classList.remove("active");
+    });
+
+    const selectedCard = inboxList.querySelector(
+        `[data-inbox-index="${index}"]`
+    );
+
+    if (selectedCard) {
+        selectedCard.classList.add("active");
+    }
+
+    const messages = item.messages || [];
+
+    const messagesHTML = messages.map(message => `
+        <div class="inbox-message inbox-message-in">
+            <div class="inbox-message-content">
+                ${escapeInboxHTML(message.content || "")}
+            </div>
+
+            <div class="inbox-message-time">
+                ${formatInboxDate(message.sent_at)}
+            </div>
+        </div>
+    `).join("");
+
+    document.getElementById("inboxChat").innerHTML = `
+        <div class="inbox-chat-header">
+            <div class="inbox-chat-user">
+                <h2>
+                    ${escapeInboxHTML(item.user_name || item.user_id || "Неизвестный пользователь")}
+                </h2>
+                <span>${escapeInboxHTML(item.channel)}</span>
+            </div>
+        
+            <div class="inbox-chat-actions">
+                <button class="inbox-action-button" id="createInboxCandidate">
+                    Создать кандидата
+                </button>
+        
+                <button class="inbox-action-button secondary" id="linkInboxCandidate">
+                    Привязать к кандидату
+                </button>
+            </div>
+        </div>
+
+        <div class="inbox-chat-messages">
+            ${messagesHTML || `
+                <div class="empty-state">
+                    Сообщений пока нет.
+                </div>
+            `}
+        </div>
+    `;
+        document.getElementById("createInboxCandidate").addEventListener(
+        "click",
+        openCreateInboxCandidateModal
+    );
+
+    document.getElementById("linkInboxCandidate").addEventListener(
+        "click",
+        openLinkInboxCandidateModal
+    );
+}
+
+// ========================================
+// ОКНО СОЗДАНИЯ КАНДИДАТА ИЗ ВХОДЯЩИХ
+// ========================================
+
+async function openCreateInboxCandidateModal() {
+    createInboxCandidateModal.classList.remove("hidden");
+
+    inboxCandidateName.value = "";
+
+    inboxCandidateVacancy.innerHTML = `
+        <option value="">Загрузка вакансий...</option>
+    `;
+
+    try {
+        const response = await fetch("/api/vacancies");
+
+        if (!response.ok) {
+            throw new Error("Не удалось загрузить вакансии");
+        }
+
+        const data = await response.json();
+
+        // API возвращает объект с массивом vacancies
+        const vacancies = data.vacancies || [];
+
+        inboxCandidateVacancy.innerHTML = `
+            <option value="">Выберите вакансию</option>
+            ${vacancies.map(vacancy => `
+                <option value="${vacancy.id}">
+                    ${escapeInboxHTML(vacancy.title)}
+                </option>
+            `).join("")}
+        `;
+
+    } catch (error) {
+        console.error("Ошибка загрузки вакансий:", error);
+
+        inboxCandidateVacancy.innerHTML = `
+            <option value="">Ошибка загрузки вакансий</option>
+        `;
+    }
+}
+
+function closeCreateInboxCandidateModal() {
+    createInboxCandidateModal.classList.add("hidden");
+}
+
+async function createCandidateFromInbox() {
+    // Получаем выбранное входящее обращение
+    const inboxIndex = state.selectedInboxIndex;
+    const item = state.inbox[inboxIndex];
+
+    if (inboxIndex === null || !item) {
+        alert("Сначала выберите входящее обращение.");
+        return;
+    }
+
+    if (!item) {
+        alert("Не удалось определить входящее обращение.");
+        return;
+    }
+
+    // Получаем данные из окна
+    const vacancyId = inboxCandidateVacancy.value;
+    const name = inboxCandidateName.value.trim();
+
+    if (!vacancyId) {
+        alert("Выберите вакансию.");
+        return;
+    }
+
+    if (!name) {
+        alert("Введите имя кандидата.");
+        return;
+    }
+
+    confirmCreateInboxCandidate.disabled = true;
+    confirmCreateInboxCandidate.textContent = "Создание...";
+
+    try {
+        const response = await fetch("/api/inbox/create-candidate", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                channel: item.channel,
+                chat_id: item.chat_id,
+                vacancy_id: Number(vacancyId),
+                name: name
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        // Закрываем окно
+        // Запоминаем, что обращение успешно обработано
+        state.selectedInboxIndex = null;
+
+        // Закрываем окно
+        closeCreateInboxCandidateModal();
+
+        // Обновляем список входящих и счётчик
+        await loadInbox();
+
+        // Обновляем вакансии и количество кандидатов
+        await loadVacancies();
+
+        // Очищаем область переписки
+        document.getElementById("inboxChat").innerHTML = `
+            <div class="inbox-chat-empty">
+                <div class="inbox-chat-empty-icon">✉</div>
+                <h3>Выберите обращение</h3>
+                <p>Здесь появится переписка с выбранным человеком</p>
+            </div>
+        `;
+
+        alert("Кандидат успешно создан и переписка привязана!");
+
+    } catch (error) {
+        console.error("Ошибка создания кандидата:", error);
+
+        alert(
+            "Не удалось создать кандидата.\n" +
+            error.message
+        );
+
+    } finally {
+        confirmCreateInboxCandidate.disabled = false;
+        confirmCreateInboxCandidate.textContent = "Создать и привязать";
+    }
+}
+
+closeCreateInboxCandidate.addEventListener(
+    "click",
+    closeCreateInboxCandidateModal
+);
+
+confirmCreateInboxCandidate.addEventListener(
+    "click",
+    createCandidateFromInbox
+);
+
+cancelCreateInboxCandidate.addEventListener(
+    "click",
+    closeCreateInboxCandidateModal
+);
+
+async function openLinkInboxCandidateModal() {
+    linkInboxCandidateModal.classList.remove("hidden");
+
+    linkInboxVacancy.innerHTML = `
+        <option value="">Загрузка вакансий...</option>
+    `;
+
+    linkInboxCandidateSelect.innerHTML = `
+        <option value="">Сначала выберите вакансию</option>
+    `;
+
+    linkInboxCandidateSelect.disabled = true;
+    confirmLinkInboxCandidate.disabled = true;
+
+    try {
+        const response = await fetch("/api/vacancies");
+
+        if (!response.ok) {
+            throw new Error("Не удалось загрузить вакансии");
+        }
+
+        const data = await response.json();
+        const vacancies = data.vacancies || [];
+
+        linkInboxVacancy.innerHTML = `
+            <option value="">Выберите вакансию</option>
+            ${vacancies.map(vacancy => `
+                <option value="${vacancy.id}">
+                    ${escapeInboxHTML(vacancy.title)}
+                </option>
+            `).join("")}
+        `;
+
+    } catch (error) {
+        console.error("Ошибка загрузки вакансий:", error);
+
+        linkInboxVacancy.innerHTML = `
+            <option value="">Ошибка загрузки вакансий</option>
+        `;
+    }
+}
+
+function closeLinkInboxCandidateModal() {
+    linkInboxCandidateModal.classList.add("hidden");
+}
+
+async function loadCandidatesForInboxLink(vacancyId) {
+    linkInboxCandidateSelect.disabled = true;
+    confirmLinkInboxCandidate.disabled = true;
+
+    linkInboxCandidateSelect.innerHTML = `
+        <option value="">Загрузка кандидатов...</option>
+    `;
+
+    if (!vacancyId) {
+        linkInboxCandidateSelect.innerHTML = `
+            <option value="">Сначала выберите вакансию</option>
+        `;
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `/api/vacancies/${encodeURIComponent(vacancyId)}/candidates`
+        );
+
+        if (!response.ok) {
+            throw new Error("Не удалось загрузить кандидатов");
+        }
+
+        const data = await response.json();
+        const candidates = data.candidates || [];
+
+        if (candidates.length === 0) {
+            linkInboxCandidateSelect.innerHTML = `
+                <option value="">В этой вакансии пока нет кандидатов</option>
+            `;
+            return;
+        }
+
+        linkInboxCandidateSelect.innerHTML = `
+            <option value="">Выберите кандидата</option>
+
+            ${candidates.map(candidate => `
+                <option value="${candidate.id}">
+                    ${escapeInboxHTML(candidate.name)}
+                </option>
+            `).join("")}
+        `;
+
+        linkInboxCandidateSelect.disabled = false;
+
+    } catch (error) {
+        console.error("Ошибка загрузки кандидатов:", error);
+
+        linkInboxCandidateSelect.innerHTML = `
+            <option value="">Ошибка загрузки кандидатов</option>
+        `;
+    }
+}
+
+async function linkInboxToCandidate() {
+    const inboxIndex = state.selectedInboxIndex;
+    const item = state.inbox[inboxIndex];
+    const candidateId = Number(linkInboxCandidateSelect.value);
+
+    if (inboxIndex === null || !item) {
+        alert("Сначала выберите входящее обращение");
+        return;
+    }
+
+    if (!candidateId) {
+        alert("Выберите кандидата");
+        return;
+    }
+
+    confirmLinkInboxCandidate.disabled = true;
+    confirmLinkInboxCandidate.textContent = "Привязка...";
+
+    try {
+        const response = await fetch("/api/inbox/link", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                channel: item.channel,
+                chat_id: item.chat_id,
+                candidate_id: candidateId
+            })
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || "Не удалось привязать переписку"
+            );
+        }
+
+        state.selectedInboxIndex = null;
+
+        closeLinkInboxCandidateModal();
+
+        await loadInbox();
+        await loadVacancies();
+
+        document.getElementById("inboxChat").innerHTML = `
+            <div class="inbox-chat-empty">
+                <div class="inbox-chat-empty-icon">✉</div>
+                <h3>Выберите обращение</h3>
+                <p>Здесь появится переписка с выбранным человеком</p>
+            </div>
+        `;
+
+        alert("Переписка успешно привязана к кандидату!");
+
+    } catch (error) {
+        console.error("Ошибка привязки:", error);
+        alert(error.message);
+
+    } finally {
+        confirmLinkInboxCandidate.disabled = false;
+        confirmLinkInboxCandidate.textContent = "Привязать";
+    }
+}
+
+closeLinkInboxCandidate.addEventListener(
+    "click",
+    closeLinkInboxCandidateModal
+);
+
+cancelLinkInboxCandidate.addEventListener(
+    "click",
+    closeLinkInboxCandidateModal
+);
+
+confirmLinkInboxCandidate.addEventListener(
+    "click",
+    linkInboxToCandidate
+);
+
+linkInboxVacancy.addEventListener("change", () => {
+    loadCandidatesForInboxLink(linkInboxVacancy.value);
+});
+
+linkInboxCandidateSelect.addEventListener("change", () => {
+    confirmLinkInboxCandidate.disabled =
+        !linkInboxCandidateSelect.value;
+});
 
 // ========================================
 // 6. ОТОБРАЖЕНИЕ ВАКАНСИЙ
@@ -907,6 +1509,23 @@ generateReplyBtn.addEventListener("click", () => {
 });
 
 // ========================================
+// ПЕРЕХОД ВО ВХОДЯЩИЕ
+// ========================================
+
+openInboxBtn.addEventListener("click", async () => {
+    closeCandidateSocket();
+    messagesLoadedForCandidateId = null;
+
+    showScreen(inboxScreen);
+
+    await loadInbox();
+});
+
+backFromInbox.addEventListener("click", () => {
+    showScreen(vacanciesScreen);
+});
+
+// ========================================
 // 14. ПОИСК
 // ========================================
 
@@ -919,7 +1538,10 @@ vacancySearch.addEventListener("input", searchVacancies);
 
 async function initApp() {
     showScreen(vacanciesScreen);
-    await loadVacancies();
+    await Promise.all([
+        loadVacancies(),
+        updateInboxCount()
+    ]);
 
     console.log("[AI0Chat] Приложение запущено.");
 }

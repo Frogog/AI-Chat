@@ -93,11 +93,30 @@ class VKAdapter(Adapter):
                         )
                         continue
 
+                    user_name = None
+
+                    if user_id is not None and int(user_id) > 0:
+                        try:
+                            users = self.vk.users.get(user_ids=[user_id])
+
+                            if users:
+                                user_name = (
+                                    f"{users[0]['first_name']} "
+                                    f"{users[0]['last_name']}"
+                                ).strip()
+
+                        except Exception:
+                            logger.exception(
+                                "Не удалось получить имя пользователя VK: user_id=%s",
+                                user_id,
+                            )
+
                     msg = {
                         "id": str(uuid.uuid4()),
                         "channel": self.channel,
                         "chat_id": f"vk:{peer_id}",
                         "user_id": str(user_id) if user_id is not None else None,
+                        "user_name": user_name,
                         "text": m.text or "",
                         "timestamp": datetime.now(
                             timezone.utc
