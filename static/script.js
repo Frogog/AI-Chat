@@ -98,7 +98,7 @@ function setGenerating(isGenerating) {
         generateReplyBtn.textContent = "Qwen генерирует...";
     } else {
         messageInput.placeholder = "Напишите сообщение...";
-        generateReplyBtn.textContent = "✨ Сгенерировать ответ";
+        generateReplyBtn.textContent = "Сгенерировать ответ";
     }
 }
 
@@ -1075,6 +1075,10 @@ async function openCandidate(candidate) {
     chatCandidateStatus.value = candidate.status;
     updateChatStatusStyle();
 
+
+        // ← НОВОЕ: рисуем панель кандидата слева
+    renderCandidateInfo(candidate);
+
     // Сразу очищаем старую переписку
     messagesList.innerHTML = `
         <div class="loading-state">
@@ -1623,6 +1627,102 @@ function renderVacancyInfo(vacancy) {
         ${sectionHTML("Обязанности", responsibilities)}
         ${sectionHTML("Требования", requirements)}
         ${sectionHTML("Условия", conditions)}
+    `;
+}
+
+
+// ========================================
+// ОТОБРАЖЕНИЕ ИНФОРМАЦИИ О КАНДИДАТЕ
+// ========================================
+
+const SOCIAL_CHANNEL_NAMES = {
+    vk: "ВКонтакте",
+    telegram: "Telegram",
+    // whatsapp: "WhatsApp",
+    // email: "Email"
+};
+
+async function renderCandidateInfo(candidate) {
+    const panel = document.getElementById("candidateInfoPanel");
+
+    if (!panel) return;
+
+    const statusText =
+        candidateStatuses[candidate.status] || candidate.status;
+    const statusClass =
+        candidateStatusClasses[candidate.status] || "";
+
+    // Соцсети: сначала пробуем взять из самого объекта,
+    // иначе — тянем с бэкенда.
+    let socials = Array.isArray(candidate.socials)
+        ? candidate.socials
+        : [];
+
+    if (socials.length === 0) {
+        try {
+            const response = await fetch(
+                `/api/candidates/${encodeURIComponent(candidate.id)}/channels`
+            );
+
+            if (response.ok) {
+                const data = await response.json();
+                socials =
+                    data.socials ||
+                    data.links ||
+                    data.channels ||
+                    [];
+            }
+        } catch (error) {
+            console.warn(
+                "[CandidateInfo] Не удалось загрузить соцсети:",
+                error
+            );
+        }
+    }
+
+    const socialsHTML = socials.length
+        ? socials
+              .map(social => `
+                  <div class="candidate-social-row">
+                      <span class="candidate-social-channel">
+                          ${escapeHTML(
+                              SOCIAL_CHANNEL_NAMES[social.channel] ||
+                              social.channel
+                          )}
+                      </span>
+                      <span class="candidate-social-id"
+                            title="${escapeHTML(social.chat_id || "")}">
+                          ${escapeHTML(social.chat_id || "—")}
+                      </span>
+                  </div>
+              `)
+              .join("")
+        : `<div class="candidate-info-empty">Соцсети не привязаны</div>`;
+
+    panel.innerHTML = `
+        <div class="candidate-info-header">
+            <div class="candidate-info-name">
+                ${escapeHTML(candidate.name)}
+            </div>
+            <span class="candidate-status ${statusClass}">
+                ${escapeHTML(statusText)}
+            </span>
+        </div>
+
+        <div class="candidate-info-section">
+            <h3>Отклик</h3>
+            <div class="candidate-info-value">
+                ${escapeHTML(formatDate(candidate.applied_at))}
+            </div>
+        </div>
+
+
+        <div class="candidate-info-section">
+            <h3>Соцсети</h3>
+            <div class="candidate-socials">
+                ${socialsHTML}
+            </div>
+        </div>
     `;
 }
 

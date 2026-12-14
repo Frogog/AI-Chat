@@ -143,46 +143,60 @@
                 ← Назад к кандидатам
             </button>
 
-            <div class="chat-header">
-                <div>
-                    <h2 id="chatCandidateName">Имя кандидата</h2>
-                    <select id="chatCandidateStatus" class="chat-status-select">
-                        <option value="not_viewed">Не просмотрен</option>
-                        <option value="resume_review">Рассмотрение резюме</option>
-                        <option value="interview">Собеседование</option>
-                        <option value="offer">Оффер</option>
-                        <option value="accepted">Принят</option>
-                        <option value="rejected">Отказ</option>
-                    </select>
-                </div>
-            </div>
+            <div class="chat-layout">
 
-            <div id="messages" class="messages-list">
-            </div>
+                <!-- ЛЕВАЯ КОЛОНКА: ИНФОРМАЦИЯ О КАНДИДАТЕ -->
+                <aside class="candidate-info-panel" id="candidateInfoPanel">
+                    <div class="loading-state">Загрузка...</div>
+                </aside>
 
-            <div class="chat-input-container">
-                <select id="messageChannel" class="message-channel">
-                    <option value="vk">VK</option>
-                    <option value="telegram">Telegram</option>
-<!--                    <option value="whatsapp">WhatsApp</option>-->
-<!--                    <option value="email">Email</option>-->
-                </select>
-                <div class="message-input-frame" id="messageInputFrame">
+                <!-- ПРАВАЯ КОЛОНКА: ЧАТ -->
+                <div class="chat-main">
+
+                    <div class="chat-header">
+                        <div>
+                            <h2 id="chatCandidateName">Имя кандидата</h2>
+                            <select id="chatCandidateStatus" class="chat-status-select">
+                                <option value="not_viewed">Не просмотрен</option>
+                                <option value="resume_review">Рассмотрение резюме</option>
+                                <option value="interview">Собеседование</option>
+                                <option value="offer">Оффер</option>
+                                <option value="accepted">Принят</option>
+                                <option value="rejected">Отказ</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div id="messages" class="messages-list">
+                    </div>
+
+                    <div class="chat-input-container">
+                        <select id="messageChannel" class="message-channel">
+                            <option value="vk">VK</option>
+                            <option value="telegram">Telegram</option>
+                            <!--                    <option value="whatsapp">WhatsApp</option>-->
+                            <!--                    <option value="email">Email</option>-->
+                        </select>
+                        <div class="message-input-frame" id="messageInputFrame">
                         <textarea
                                 id="messageInput"
                                 class="message-input"
                                 placeholder="Напишите сообщение..."
                                 rows="5"
                         ></textarea>
+                        </div>
+                        <div class="chat-actions">
+                            <button id="sendMessageBtn" type="button">
+                                Отправить
+                            </button>
+                            <button id="generateReplyBtn" type="button">
+                                Сгенерировать ответ
+                            </button>
+                        </div>
+                    </div>
+
                 </div>
-                <div class="chat-actions">
-                    <button id="sendMessageBtn" type="button">
-                        Отправить
-                    </button>
-                    <button id="generateReplyBtn" type="button">
-                        Сгенерировать ответ
-                    </button>
-                </div>
+
             </div>
 
         </section>
