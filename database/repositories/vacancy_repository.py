@@ -1,23 +1,53 @@
-from sqlalchemy import select
-
+from sqlalchemy import select, func
 from database.connection import async_session
-from database.models import Vacancy
+from database.models import Vacancy, VacancyCandidate, Candidate
 
 
 class VacancyRepository:
 
     @staticmethod
-    async def get_all() -> list[Vacancy]:
+    async def get_all():
         async with async_session() as session:
             result = await session.execute(
-                select(Vacancy).order_by(Vacancy.id)
+                select(
+                    Vacancy,
+                    func.count(VacancyCandidate.id).label("candidates_count"),
+                )
+                .outerjoin(
+                    VacancyCandidate,
+                    VacancyCandidate.vacancy_id == Vacancy.id,
+                )
+                .group_by(Vacancy.id)
+                .order_by(Vacancy.id)
             )
-            return list(result.scalars().all())
+
+            return [
+                {
+                    **vacancy.__dict__,
+                    "candidates_count": candidates_count,
+                }
+                for vacancy, candidates_count in result.all()
+            ]
 
     @staticmethod
     async def get_by_id(vacancy_id: int) -> Vacancy | None:
         async with async_session() as session:
             return await session.get(Vacancy, vacancy_id)
+
+    @staticmethod
+    async def get_candidates(vacancy_id: int):
+        async with async_session() as session:
+            result = await session.execute(
+                select(Candidate)
+                .join(
+                    VacancyCandidate,
+                    VacancyCandidate.candidate_id == Candidate.id,
+                )
+                .where(VacancyCandidate.vacancy_id == vacancy_id)
+                .order_by(Candidate.id)
+            )
+
+            return list(result.scalars().all())
 
     @staticmethod
     async def create(data: dict) -> Vacancy:

@@ -665,33 +665,6 @@ async def index():
 # 7. ВАКАНСИИ
 # ============================================================
 
-@app.get("/api/vacancies")
-async def get_vacancies():
-    vacancies = read_collection(
-        VACANCIES_FILE,
-        "vacancies",
-    )
-
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    result = []
-
-    for vacancy in vacancies:
-        vacancy_data = vacancy.copy()
-
-        vacancy_data["candidates_count"] = sum(
-            1
-            for candidate in candidates
-            if candidate["vacancy_id"] == vacancy["id"]
-        )
-
-        result.append(vacancy_data)
-
-    return {"vacancies": result}
-
 # ============================================================
 # 8. ВХОДЯЩИЕ ОБРАЩЕНИЯ
 # ============================================================
@@ -1087,44 +1060,6 @@ async def create_candidate_from_inbox(body: InboxCandidateCreate):
 # ============================================================
 # 8. КАНДИДАТЫ
 # ============================================================
-
-@app.get("/api/vacancies/{vacancy_id}/candidates")
-async def get_vacancy_candidates(vacancy_id: int):
-    vacancies = read_collection(
-        VACANCIES_FILE,
-        "vacancies",
-    )
-
-    vacancy = next(
-        (
-            item
-            for item in vacancies
-            if item["id"] == vacancy_id
-        ),
-        None,
-    )
-
-    if vacancy is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Вакансия не найдена",
-        )
-
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    result = [
-        candidate
-        for candidate in candidates
-        if candidate["vacancy_id"] == vacancy_id
-    ]
-
-    return {
-        "vacancy": vacancy,
-        "candidates": result,
-    }
 
 
 # ============================================================

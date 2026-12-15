@@ -1,5 +1,7 @@
 from fastapi import APIRouter, HTTPException, status
 
+from database.models import Vacancy, VacancyCandidate, Candidate
+
 from database.repositories import VacancyRepository
 from api.schemas.vacancy import (
     VacancyCreate,
@@ -30,6 +32,24 @@ async def get_vacancy(vacancy_id: int):
         )
 
     return vacancy
+
+
+@router.get("/{vacancy_id}/candidates")
+async def get_vacancy_candidates(vacancy_id: int):
+    vacancy = await VacancyRepository.get_by_id(vacancy_id)
+
+    if vacancy is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Вакансия не найдена",
+        )
+
+    candidates = await VacancyRepository.get_candidates(vacancy_id)
+
+    return {
+        "vacancy": vacancy,
+        "candidates": candidates,
+    }
 
 
 @router.post(

@@ -147,22 +147,13 @@ function updateGenerateButtonState() {
 // 3. СТАТУСЫ
 // ========================================
 
-const candidateStatuses = {
-    not_viewed: "Не просмотрен",
-    resume_review: "Рассмотрение резюме",
-    interview: "Собеседование",
-    offer: "Оффер",
-    accepted: "Принят",
-    rejected: "Отказ"
-};
-
 const candidateStatusClasses = {
-    not_viewed: "status-not-viewed",
-    resume_review: "status-resume-review",
-    interview: "status-interview",
-    offer: "status-offer",
-    accepted: "status-accepted",
-    rejected: "status-rejected"
+    1: "status-in-progress",
+    2: "status-resume-review",
+    3: "status-interview",
+    4: "status-offer",
+    5: "status-accepted",
+    6: "status-rejected"
 };
 
 
@@ -293,7 +284,7 @@ async function loadVacancies() {
 
 
         const data = await response.json();
-        state.vacancies = data.vacancies || [];
+        state.vacancies = Array.isArray(data) ? data : data.vacancies || [];
 
 
         renderVacancies(state.vacancies);
@@ -553,7 +544,7 @@ async function openCreateInboxCandidateModal() {
         const data = await response.json();
 
         // API возвращает объект с массивом vacancies
-        const vacancies = data.vacancies || [];
+        const vacancies = Array.isArray(data) ? data : data.vacancies || [];
 
         inboxCandidateVacancy.innerHTML = `
             <option value="">Выберите вакансию</option>
@@ -706,7 +697,7 @@ async function openLinkInboxCandidateModal() {
         }
 
         const data = await response.json();
-        const vacancies = data.vacancies || [];
+        const vacancies = Array.isArray(data) ? data : data.vacancies || [];
 
         linkInboxVacancy.innerHTML = `
             <option value="">Выберите вакансию</option>
@@ -895,21 +886,25 @@ function renderVacancies(vacancies) {
         const card = document.createElement("div");
         card.className = "vacancy-card";
 
-        const statusClass =
-            vacancy.status === "active"
-                ? "status-active"
-                : "status-closed";
+        const vacancyStatus = vacancyStatuses.find(
+            status => status.id === vacancy.status_id
+        );
 
-        const statusText =
-            vacancy.status === "active"
-                ? "Активна"
-                : "Закрыта";
+        const statusText = vacancyStatus
+            ? vacancyStatus.name
+            : "Неизвестный статус";
+
+        const statusClass = statusText === "Активна"
+            ? "status-active"
+            : statusText === "Закрыта"
+                ? "status-closed"
+                : "";
 
         card.innerHTML = `
             <div class="vacancy-info">
                 <h3>${escapeHTML(vacancy.title)}</h3>
                 <div class="vacancy-department">
-                    ${escapeHTML(vacancy.department)}
+                    Создана: ${new Date(vacancy.created_at).toLocaleDateString("ru-RU")}
                 </div>
             </div>
 
@@ -1041,10 +1036,16 @@ function renderCandidates(candidates) {
         const card = document.createElement("div");
         card.className = "candidate-card";
 
-        const statusText =
-            candidateStatuses[candidate.status] || candidate.status;
+        const status = candidateStatuses.find(
+            item => item.id === candidate.status_id
+        );
+
+        const statusText = status
+            ? status.name
+            : "Неизвестный статус";
+
         const statusClass =
-            candidateStatusClasses[candidate.status] || "";
+            candidateStatusClasses[candidate.status_id] || "";
 
         card.innerHTML = `
             <div>
@@ -1097,7 +1098,7 @@ async function openCandidate(candidate) {
 
     chatCandidateName.textContent = candidate.name;
 
-    chatCandidateStatus.value = candidate.status;
+    chatCandidateStatus.value = String(candidate.status_id);
     updateChatStatusStyle();
 
 
@@ -1145,7 +1146,7 @@ async function updateCandidateStatus() {
     }
 
     const candidate = state.selectedCandidate;
-    const previousStatus = candidate.status;
+    const previousStatus = String(candidate.status_id);
     const newStatus = chatCandidateStatus.value;
 
     if (newStatus === previousStatus) {
@@ -1157,14 +1158,14 @@ async function updateCandidateStatus() {
 
     try {
         const response = await fetch(
-            `/api/candidates/${encodeURIComponent(candidate.id)}/status`,
+            `/api/candidates/${encodeURIComponent(candidate.id)}`,
             {
                 method: "PATCH",
                 headers: {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    status: newStatus
+                    status_id: Number(newStatus)
                 })
             }
         );
@@ -1178,7 +1179,7 @@ async function updateCandidateStatus() {
         }
 
         // Обновляем выбранного кандидата
-        candidate.status = newStatus;
+        candidate.status_id = Number(newStatus);
 
         // Обновляем кандидата в общем списке
         const candidateInList = state.candidates.find(
@@ -1186,7 +1187,7 @@ async function updateCandidateStatus() {
         );
 
         if (candidateInList) {
-            candidateInList.status = newStatus;
+            candidateInList.status_id = Number(newStatus);
         }
 
         updateChatStatusStyle();
@@ -1582,6 +1583,56 @@ vacancySearch.addEventListener("input", searchVacancies);
 // 15. ЗАПУСК ПРИЛОЖЕНИЯ
 // ========================================
 
+let candidateStatuses = [];
+
+async function loadCandidateStatuses() {
+    try {
+        const response = await fetch("/api/candidate-statuses/");
+
+        if (!response.ok) {
+            throw new Error("Не удалось загрузить статусы кандидатов");
+        }
+
+        candidateStatuses = await response.json();
+
+        chatCandidateStatus.innerHTML = "";
+
+        candidateStatuses.forEach(status => {
+            const option = document.createElement("option");
+            option.value = status.id;
+            option.textContent = status.name;
+
+            chatCandidateStatus.appendChild(option);
+        });
+
+        console.log("Статусы загружены из БД:", candidateStatuses);
+
+    } catch (error) {
+        console.error("Ошибка загрузки статусов:", error);
+        throw error;
+    }
+}
+
+let vacancyStatuses = [];
+
+async function loadVacancyStatuses() {
+    try {
+        const response = await fetch("/api/vacancy-statuses/");
+
+        if (!response.ok) {
+            throw new Error("Не удалось загрузить статусы вакансий");
+        }
+
+        vacancyStatuses = await response.json();
+
+        console.log("Статусы вакансий загружены из БД:", vacancyStatuses);
+
+    } catch (error) {
+        console.error("Ошибка загрузки статусов вакансий:", error);
+        throw error;
+    }
+}
+
 async function initApp() {
     (function requireAuth() {
     const token = localStorage.getItem("auth_token");
@@ -1595,6 +1646,8 @@ async function initApp() {
 
     showScreen(vacanciesScreen);
     await Promise.all([
+        loadCandidateStatuses(),
+        loadVacancyStatuses(),
         loadVacancies(),
         updateInboxCount()
     ]);
@@ -1637,14 +1690,34 @@ function renderVacancyInfo(vacancy) {
 
     if (!panel) return;
 
-    const description = vacancy.description || {};
-    const responsibilities = description.responsibilities || [];
-    const requirements = description.requirements || [];
-    const conditions = description.conditions || [];
+    const responsibilities = (vacancy.responsibilities || "")
+        .split(",")
+        .map(item => item.trim())
+        .filter(Boolean);
 
-    const statusText = vacancy.status === "active" ? "Активна" : "Закрыта";
-    const statusClass =
-        vacancy.status === "active" ? "status-active" : "status-closed";
+    const requirements = (vacancy.requirements || "")
+        .split(",")
+        .map(item => item.trim())
+        .filter(Boolean);
+
+    const conditions = (vacancy.conditions || "")
+        .split(",")
+        .map(item => item.trim())
+        .filter(Boolean);
+
+    const status = vacancyStatuses.find(
+    item => item.id === vacancy.status_id
+    );
+
+    const statusText = status
+        ? status.name
+        : "Неизвестный статус";
+
+    const statusClass = statusText === "Активна"
+        ? "status-active"
+        : statusText === "Закрыта"
+            ? "status-closed"
+            : "";
 
     const sectionHTML = (title, items) => {
         if (!Array.isArray(items) || items.length === 0) return "";
@@ -1695,10 +1768,16 @@ async function renderCandidateInfo(candidate) {
 
     if (!panel) return;
 
-    const statusText =
-        candidateStatuses[candidate.status] || candidate.status;
+    const status = candidateStatuses.find(
+        item => item.id === candidate.status_id
+    );
+
+    const statusText = status
+        ? status.name
+        : "Неизвестный статус";
+
     const statusClass =
-        candidateStatusClasses[candidate.status] || "";
+        candidateStatusClasses[candidate.status_id] || "";
 
     // Соцсети: сначала пробуем взять из самого объекта,
     // иначе — тянем с бэкенда.

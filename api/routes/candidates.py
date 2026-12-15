@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, status
 
+from database.repositories import VacancyRepository
 from database.repositories import CandidateRepository
 from api.schemas.candidate import (
     CandidateCreate,
@@ -17,7 +18,6 @@ router = APIRouter(
 @router.get("/", response_model=list[CandidateResponse])
 async def get_candidates():
     return await CandidateRepository.get_all()
-
 
 @router.get("/{candidate_id}", response_model=CandidateResponse)
 async def get_candidate(candidate_id: int):
