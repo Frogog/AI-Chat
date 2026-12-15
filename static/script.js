@@ -68,6 +68,7 @@ const vacancySearch = document.getElementById("vacancySearch");
 
 const candidatesList = document.getElementById("candidatesList");
 const candidatesTitle = document.getElementById("candidatesTitle");
+const candidateSearch = document.getElementById("candidateSearch");
 const candidatesSubtitle = document.getElementById("candidatesSubtitle");
 
 const backToVacancies = document.getElementById("backToVacancies");
@@ -947,6 +948,15 @@ function searchVacancies() {
     renderVacancies(filtered);
 }
 
+function searchCandidates() {
+    const query = candidateSearch.value.trim().toLowerCase();
+
+    const filtered = state.candidates.filter(candidate =>
+        (candidate.name || "").toLowerCase().includes(query)
+    );
+
+    renderCandidates(filtered);
+}
 
 // ========================================
 // 8. ОТКРЫТИЕ ВАКАНСИИ
@@ -1578,6 +1588,7 @@ backFromInbox.addEventListener("click", () => {
 
 vacancySearch.addEventListener("input", searchVacancies);
 
+candidateSearch.addEventListener("input", searchCandidates);
 
 // ========================================
 // 15. ЗАПУСК ПРИЛОЖЕНИЯ
