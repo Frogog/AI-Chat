@@ -1644,6 +1644,41 @@ async function loadVacancyStatuses() {
     }
 }
 
+
+// ========================================
+// КНОПКА "ЗАМЕНИТЬ РЕКРУТЕРА" (только HR-директор)
+// ========================================
+
+const HR_DIRECTOR_ROLE_ID = 2;
+
+function renderChangeHrButton() {
+    const headerActions = document.querySelector(".header-actions");
+    if (!headerActions) return;
+
+    // Убираем старую кнопку, если она уже была
+    const existing = document.getElementById("changeHrBtn");
+    if (existing) existing.remove();
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.id = "changeHrBtn";
+    btn.className = "change-hr-button";
+    btn.innerHTML = `<span>⇄</span><span>Заменить рекрутера</span>`;
+
+    btn.addEventListener("click", () => {
+        window.location.href = "/change-hr";
+    });
+
+    // Вставляем перед кнопкой "Выйти"
+    const logoutBtn = document.getElementById("logoutBtn");
+    if (logoutBtn) {
+        headerActions.insertBefore(btn, logoutBtn);
+    } else {
+        headerActions.appendChild(btn);
+    }
+}
+
+
 async function initApp() {
     (function requireAuth() {
     const token = localStorage.getItem("auth_token");
@@ -1663,7 +1698,12 @@ async function initApp() {
         updateInboxCount()
     ]);
 
+
+    if (Number(currentUser.role_id == HR_DIRECTOR_ROLE_ID)) {
+        renderChangeHrButton();
+    }
     console.log("[AI0Chat] Приложение запущено.");
+
 }
 
 function setDefaultMessageChannel() {
