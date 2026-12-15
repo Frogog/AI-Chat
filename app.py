@@ -689,17 +689,14 @@ app.mount(
 async def login_page():
     return FileResponse(str(STATIC_DIR / "login.html"))
 
+
+
 @app.websocket("/ws/candidates/{candidate_id}")
 async def candidate_websocket(
     websocket: WebSocket,
     candidate_id: int,
 ):
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
+    candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
         await websocket.close(code=1008)
@@ -718,6 +715,36 @@ async def candidate_websocket(
 
     finally:
         await ws_manager.disconnect(candidate_id, websocket)
+
+# @app.websocket("/ws/candidates/{candidate_id}")
+# async def candidate_websocket(
+#     websocket: WebSocket,
+#     candidate_id: int,
+# ):
+#     candidates = read_collection(
+#         CANDIDATES_FILE,
+#         "candidates",
+#     )
+#
+#     candidate = find_candidate(candidates, candidate_id)
+#
+#     if candidate is None:
+#         await websocket.close(code=1008)
+#         return
+#
+#     await ws_manager.connect(candidate_id, websocket)
+#
+#     try:
+#         while True:
+#             # Поддерживаем соединение открытым.
+#             # Клиент может отправлять служебные сообщения.
+#             await websocket.receive_text()
+#
+#     except WebSocketDisconnect:
+#         pass
+#
+#     finally:
+#         await ws_manager.disconnect(candidate_id, websocket)
 
 @app.get("/")
 async def index():
@@ -1223,180 +1250,6 @@ async def create_candidate_message(
         "message": serialize_message(new_message),
     }
 
-#
-# @app.post("/api/candidates/{candidate_id}/messages")
-# async def create_candidate_message(
-#     candidate_id: int,
-#     body: MessageCreate,
-# ):
-#     content = body.content.strip()
-#
-#     if not content:
-#         raise HTTPException(
-#             status_code=400,
-#             detail="Сообщение не может быть пустым",
-#         )
-#
-#     # Проверяем кандидата.
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     if candidate is None:
-#         raise HTTPException(
-#             status_code=404,
-#             detail="Кандидат не найден",
-#         )
-#
-#     chat_id = body.chat_id
-#
-#     # Для VK находим привязанный диалог кандидата.
-#     if body.channel == "vk":
-#         links = get_candidate_channel_links(candidate_id)
-#
-#         vk_link = next(
-#             (
-#                 link for link in links
-#                 if link["channel"] == "vk"
-#             ),
-#             None,
-#         )
-#
-#         if vk_link is None:
-#             raise HTTPException(
-#                 status_code=400,
-#                 detail="У кандидата нет привязанного VK-диалога",
-#             )
-#
-#         chat_id = vk_link["chat_id"]
-#
-#         if vk_adapter is None:
-#             raise HTTPException(
-#                 status_code=503,
-#                 detail="VK-адаптер не запущен",
-#             )
-#
-#         # Отправляем сообщение через VK.
-#         try:
-#             await vk_adapter.send(
-#                 chat_id=chat_id,
-#                 text=content,
-#             )
-#
-#         except Exception as error:
-#             print(f"[ERROR] Ошибка отправки VK: {error}")
-#
-#             raise HTTPException(
-#                 status_code=502,
-#                 detail="Не удалось отправить сообщение через VK",
-#             )
-#     # Для Telegram находим привязанный диалог кандидата.
-#     if body.channel == "telegram":
-#         links = get_candidate_channel_links(candidate_id)
-#
-#         telegram_link = next(
-#             (
-#                 link for link in links
-#                 if link["channel"] == "telegram"
-#             ),
-#             None,
-#         )
-#
-#         if telegram_link is None:
-#             raise HTTPException(
-#                 status_code=400,
-#                 detail="У кандидата нет привязанного Telegram-диалога",
-#             )
-#
-#         chat_id = telegram_link["chat_id"]
-#
-#         if telegram_adapter is None:
-#             raise HTTPException(
-#                 status_code=503,
-#                 detail="Telegram-адаптер не запущен",
-#             )
-#
-#         # Отправляем сообщение через Telegram.
-#         try:
-#             await telegram_adapter.send(
-#                 chat_id=chat_id,
-#                 text=content,
-#             )
-#
-#         except Exception as error:
-#             print(f"[ERROR] Ошибка отправки Telegram: {error}")
-#
-#             raise HTTPException(
-#                 status_code=502,
-#                 detail="Не удалось отправить сообщение через Telegram",
-#             )
-#     # Сохраняем сообщение только после успешной отправки.
-#     with DATA_LOCK:
-#         candidates = read_collection(
-#             CANDIDATES_FILE,
-#             "candidates",
-#         )
-#
-#         candidate = find_candidate(candidates, candidate_id)
-#
-#         if candidate is None:
-#             raise HTTPException(
-#                 status_code=404,
-#                 detail="Кандидат не найден",
-#             )
-#
-#         messages = read_collection(
-#             MESSAGES_FILE,
-#             "messages",
-#         )
-#
-#         new_id = max(
-#             (
-#                 message["id"]
-#                 for message in messages
-#                 if isinstance(message.get("id"), int)
-#             ),
-#             default=0,
-#         ) + 1
-#
-#         timestamp = get_current_timestamp()
-#
-#         new_message = {
-#             "id": new_id,
-#             "candidate_id": candidate_id,
-#             "sender": "hr",
-#             "channel": body.channel,
-#             "chat_id": chat_id,
-#             "external_id": body.external_id,
-#             "content": content,
-#             "sent_at": timestamp,
-#         }
-#
-#         messages.append(new_message)
-#
-#         candidate["last_message_at"] = timestamp
-#
-#         write_collection(
-#             CANDIDATES_FILE,
-#             "candidates",
-#             candidates,
-#         )
-#
-#         write_collection(
-#             MESSAGES_FILE,
-#             "messages",
-#             messages,
-#         )
-#
-#     return {
-#         "status": "sent",
-#         "message": new_message,
-#     }
-
-
 
 # ============================================================
 # 11. ИЗМЕНЕНИЕ ЭТАПА НАЙМА
@@ -1407,35 +1260,69 @@ async def update_candidate_status(
     candidate_id: int,
     body: CandidateStatusUpdate,
 ):
-    with DATA_LOCK:
-        candidates = read_collection(
-            CANDIDATES_FILE,
-            "candidates",
+    # 1. Проверяем кандидата
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
         )
 
-        candidate = find_candidate(
-            candidates,
-            candidate_id,
+    # 2. Находим статус по имени (если body.status — строка)
+    status = await CandidateStatusRepository.get_by_id(body.status)
+    if status is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Статус '{body.status}' не найден",
         )
 
-        if candidate is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Кандидат не найден",
-            )
-
-        candidate["status"] = body.status
-
-        write_collection(
-            CANDIDATES_FILE,
-            "candidates",
-            candidates,
-        )
+    # 3. Обновляем
+    updated = await CandidateRepository.update(
+        candidate_id,
+        {"status_id": status.id},
+    )
 
     return {
         "status": "updated",
-        "candidate": candidate,
+        "candidate": serialize_candidate(updated),
     }
+
+
+#
+# @app.patch("/api/candidates/{candidate_id}/status")
+# async def update_candidate_status(
+#     candidate_id: int,
+#     body: CandidateStatusUpdate,
+# ):
+#     with DATA_LOCK:
+#         candidates = read_collection(
+#             CANDIDATES_FILE,
+#             "candidates",
+#         )
+#
+#         candidate = find_candidate(
+#             candidates,
+#             candidate_id,
+#         )
+#
+#         if candidate is None:
+#             raise HTTPException(
+#                 status_code=404,
+#                 detail="Кандидат не найден",
+#             )
+#
+#         candidate["status"] = body.status
+#
+#         write_collection(
+#             CANDIDATES_FILE,
+#             "candidates",
+#             candidates,
+#         )
+#
+#     return {
+#         "status": "updated",
+#         "candidate": candidate,
+#     }
 
 # ============================================================
 # 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
