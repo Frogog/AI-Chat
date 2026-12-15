@@ -134,7 +134,7 @@ async def ws_endpoint(ws: WebSocket):
 
 
 # это для подписки по чат id
-# @app.websocket("/ws")
+# @api.websocket("/ws")
 # async def ws_endpoint(ws: WebSocket, chat_id: str):
 #     await ws_manager.connect(chat_id, ws)
 #     try:
@@ -150,7 +150,7 @@ conversations = {}
 
 
 # FastAPI
-# app = FastAPI(title="Local LLM Chat")
+# api = FastAPI(title="Local LLM Chat")
 
 
 

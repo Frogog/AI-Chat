@@ -1,0 +1,4 @@
+from database.repositories.role_repository import RoleRepository
+from database.repositories.user_repository import UserRepository
+from database.repositories.candidate_status_repository import CandidateStatusRepository
+from database.repositories.vacancy_status_repository import VacancyStatusRepository
