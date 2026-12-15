@@ -598,7 +598,7 @@ from api.routes import (
     candidates,
     candidate_channels,
     messages,
-    auth
+    auth, hr_director
 )
 
 app = FastAPI(
@@ -615,6 +615,9 @@ app.include_router(candidates.router)
 app.include_router(candidate_channels.router)
 app.include_router(auth.router)
 #app.include_router(messages.router)
+
+app.include_router(hr_director.router)
+
 
 app.mount(
     "/static",
@@ -1637,27 +1640,20 @@ async def health():
     }
 
 
+
+@app.get("/change-hr")
+async def change_hr():
+    return FileResponse(STATIC_DIR / "hr-change-recruter.html")
+
 # # ============================================================
 # ============================================================
 # ============================================================
 # ============================================================
 # ТЕСТ
 #
-# from fastapi import APIRouter, Depends, HTTPException
-# from pydantic import BaseModel
-#
-# router = APIRouter(prefix="/api/hr-director")
-#
-#
-# class ReassignPayload(BaseModel):
-#     candidate_id: int
-#     new_recruiter_id: int
 #
 #
 #
-# @app.get("/testing")
-# async def testing():
-#     return FileResponse(STATIC_DIR / "hr-change-recruter.html")
 #
 #
 #
