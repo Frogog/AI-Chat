@@ -38,7 +38,7 @@ button {
 
 .app-container {
     width: 100%;
-    max-width: 1050px;
+    max-width: 70vw;
     min-height: 100vh;
     margin: 0 auto;
     padding: 0 32px;
@@ -1282,4 +1282,234 @@ button {
     border: 1px solid #6955d9;
     background: #6955d9;
     color: #ffffff;
+}
+
+
+/* ========================================
+   ЭКРАН КАНДИДАТОВ — ДВЕ КОЛОНКИ
+======================================== */
+
+.candidates-layout {
+    display: grid;
+    grid-template-columns: .85fr minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+/* Левая колонка — панель вакансии */
+
+.vacancy-info-panel {
+    background: #ffffff;
+    border: 1px solid #e9e9f0;
+    border-radius: 12px;
+    padding: 20px;
+    position: sticky;
+    top: 20px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    font-size: 13px;
+    color: #4a4a5c;
+}
+
+.vacancy-info-panel .vacancy-info-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 14px;
+    align-items: center;
+    padding-bottom: 16px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid #eeeeF2;
+}
+
+.vacancy-info-panel .vacancy-info-meta > span:not(.vacancy-status) {
+    color: #77778c;
+    font-size: 12px;
+}
+
+.vacancy-info-panel .vacancy-info-section {
+    margin-bottom: 18px;
+}
+
+.vacancy-info-panel .vacancy-info-section:last-child {
+    margin-bottom: 0;
+}
+
+.vacancy-info-panel h3 {
+    font-size: 13px;
+    font-weight: 650;
+    color: #252538;
+    margin-bottom: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.vacancy-info-panel ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.vacancy-info-panel li {
+    position: relative;
+    padding-left: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #4a4a5c;
+}
+
+.vacancy-info-panel li::before {
+    content: "•";
+    position: absolute;
+    left: 4px;
+    top: -1px;
+    color: #6955d9;
+    font-weight: 700;
+}
+
+/* Правая колонка */
+
+.candidates-main {
+    min-width: 0;
+}
+
+/* Адаптив */
+
+@media (max-width: 900px) {
+    .candidates-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .vacancy-info-panel {
+        position: static;
+        max-height: none;
+    }
+}
+
+
+/* ========================================
+   ЭКРАН ЧАТА — ДВЕ КОЛОНКИ
+======================================== */
+
+.chat-layout {
+    display: grid;
+    grid-template-columns: 300px minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+}
+
+.chat-main {
+    min-width: 0;
+}
+
+/* Левая колонка — панель кандидата */
+
+.candidate-info-panel {
+    background: #ffffff;
+    border: 1px solid #e9e9f0;
+    border-radius: 12px;
+    padding: 18px;
+    position: sticky;
+    top: 20px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    font-size: 13px;
+    color: #4a4a5c;
+}
+
+.candidate-info-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid #eeeeF2;
+}
+
+.candidate-info-name {
+    font-size: 15px;
+    font-weight: 650;
+    color: #252538;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.candidate-info-section {
+    margin-bottom: 16px;
+}
+
+.candidate-info-section:last-child {
+    margin-bottom: 0;
+}
+
+.candidate-info-section h3 {
+    font-size: 11px;
+    font-weight: 650;
+    color: #77778c;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 8px;
+}
+
+.candidate-info-value {
+    font-size: 13px;
+    color: #252538;
+    line-height: 1.4;
+}
+
+/* Соцсети */
+
+.candidate-socials {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.candidate-social-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    background: #f7f7fc;
+    border-radius: 7px;
+    font-size: 12px;
+}
+
+.candidate-social-channel {
+    color: #6955d9;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.candidate-social-id {
+    color: #77778c;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+}
+
+.candidate-info-empty {
+    color: #9999aa;
+    font-size: 12px;
+    font-style: italic;
+}
+
+/* Адаптив */
+
+@media (max-width: 900px) {
+    .chat-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .candidate-info-panel {
+        position: static;
+        max-height: none;
+    }
 }

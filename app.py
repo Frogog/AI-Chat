@@ -1158,6 +1158,29 @@ async def get_candidate_messages(candidate_id: int):
         "messages": result,
     }
 
+@app.get("/api/candidates/{candidate_id}/channels")
+async def get_candidate_channels(candidate_id: int):
+    candidates = read_collection(
+        CANDIDATES_FILE,
+        "candidates",
+    )
+
+    candidate = find_candidate(candidates, candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    links = get_candidate_channel_links(candidate_id)
+
+
+    return {
+        "candidate": candidate,
+        "channels": links,
+    }
+
 
 # ============================================================
 # 10. ОТПРАВКА СООБЩЕНИЯ ОТ HR
