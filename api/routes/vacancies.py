@@ -1,0 +1,70 @@
+from fastapi import APIRouter, HTTPException, status
+
+from database.repositories import VacancyRepository
+from api.schemas.vacancy import (
+    VacancyCreate,
+    VacancyUpdate,
+    VacancyResponse,
+)
+
+
+router = APIRouter(
+    prefix="/api/vacancies",
+    tags=["Vacancies"],
+)
+
+
+@router.get("/", response_model=list[VacancyResponse])
+async def get_vacancies():
+    return await VacancyRepository.get_all()
+
+
+@router.get("/{vacancy_id}", response_model=VacancyResponse)
+async def get_vacancy(vacancy_id: int):
+    vacancy = await VacancyRepository.get_by_id(vacancy_id)
+
+    if vacancy is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Вакансия не найдена",
+        )
+
+    return vacancy
+
+
+@router.post(
+    "/",
+    response_model=VacancyResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_vacancy(body: VacancyCreate):
+    return await VacancyRepository.create(body.model_dump())
+
+
+@router.patch("/{vacancy_id}", response_model=VacancyResponse)
+async def update_vacancy(vacancy_id: int, body: VacancyUpdate):
+    vacancy = await VacancyRepository.update(
+        vacancy_id,
+        body.model_dump(exclude_unset=True),
+    )
+
+    if vacancy is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Вакансия не найдена",
+        )
+
+    return vacancy
+
+
+@router.delete("/{vacancy_id}")
+async def delete_vacancy(vacancy_id: int):
+    deleted = await VacancyRepository.delete(vacancy_id)
+
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Вакансия не найдена",
+        )
+
+    return {"message": "Вакансия удалена"}

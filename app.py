@@ -589,20 +589,30 @@ async def lifespan(app: FastAPI):
 
         await dispatcher.stop()
 
-from api.routes.roles import router as roles_router
-from api.routes.users import router as users_router
-from api.routes.vacancy_statuses import router as vacancy_statuses_router
-from api.routes.candidate_statuses import router as candidate_statuses_router
+from api.routes import (
+    roles,
+    users,
+    candidate_statuses,
+    vacancy_statuses,
+    vacancies,
+    candidates,
+    candidate_channels,
+    messages,
+)
 
 app = FastAPI(
     title="AI0Chat API",
     lifespan=lifespan,
 )
 
-app.include_router(roles_router)
-app.include_router(users_router)
-app.include_router(candidate_statuses_router)
-app.include_router(vacancy_statuses_router)
+app.include_router(roles.router)
+app.include_router(users.router)
+app.include_router(candidate_statuses.router)
+app.include_router(vacancy_statuses.router)
+app.include_router(vacancies.router)
+app.include_router(candidates.router)
+app.include_router(candidate_channels.router)
+#app.include_router(messages.router)
 
 app.mount(
     "/static",

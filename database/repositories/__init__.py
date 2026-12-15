@@ -2,3 +2,8 @@ from database.repositories.role_repository import RoleRepository
 from database.repositories.user_repository import UserRepository
 from database.repositories.candidate_status_repository import CandidateStatusRepository
 from database.repositories.vacancy_status_repository import VacancyStatusRepository
+from database.repositories.vacancy_repository import VacancyRepository
+from database.repositories.candidate_repository import CandidateRepository
+from database.repositories.vacancy_candidate_repository import VacancyCandidateRepository
+from database.repositories.candidate_channel_repository import CandidateChannelRepository
+from database.repositories.message_repository import MessageRepository

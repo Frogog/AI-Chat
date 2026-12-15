@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from database.repositories import RoleRepository
+from api.schemas.role import RoleResponse
 
 
 router = APIRouter(
@@ -9,14 +10,6 @@ router = APIRouter(
 )
 
 
-@router.get("/")
+@router.get("/", response_model=list[RoleResponse])
 async def get_roles():
-    roles = await RoleRepository.get_all()
-
-    return [
-        {
-            "id": role.id,
-            "name": role.name,
-        }
-        for role in roles
-    ]
+    return await RoleRepository.get_all()

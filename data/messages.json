@@ -1027,6 +1027,40 @@
             "external_id": "46",
             "content": "не работает....",
             "sent_at": "2026-12-15T13:59:30.464539+00:00"
+        },
+        {
+            "id": 3091,
+            "candidate_id": 205,
+            "sender": "hr",
+            "channel": "vk",
+            "chat_id": "vk:460450332",
+            "external_id": null,
+            "content": "здарова",
+            "sent_at": "2026-12-15T14:02:08Z"
+        },
+        {
+            "id": 3092,
+            "candidate_id": 304,
+            "sender": "candidate",
+            "channel": "telegram",
+            "chat_id": "1645927789",
+            "user_id": "1645927789",
+            "user_name": "Алексей Киселёв",
+            "external_id": "47",
+            "content": "Привет",
+            "sent_at": "2026-12-15T14:06:31.202989+00:00"
+        },
+        {
+            "id": 3093,
+            "candidate_id": 205,
+            "sender": "candidate",
+            "channel": "telegram",
+            "chat_id": "528697557",
+            "user_id": "528697557",
+            "user_name": "Rainbow Ray (Виктория Кравец)",
+            "external_id": "48",
+            "content": "Привет, а у вас работает впн?",
+            "sent_at": "2026-12-15T14:06:31.202989+00:00"
         }
     ]
 }

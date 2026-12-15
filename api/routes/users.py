@@ -1,6 +1,7 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from database.repositories import UserRepository
+from api.schemas.user import UserResponse
 
 
 router = APIRouter(
@@ -9,31 +10,19 @@ router = APIRouter(
 )
 
 
-@router.get("/")
+@router.get("/", response_model=list[UserResponse])
 async def get_users():
-    users = await UserRepository.get_all()
-
-    return [
-        {
-            "id": user.id,
-            "role_id": user.role_id,
-            "username": user.username,
-            "created_at": user.created_at,
-        }
-        for user in users
-    ]
+    return await UserRepository.get_all()
 
 
-@router.get("/{username}")
+@router.get("/{username}", response_model=UserResponse)
 async def get_user_by_username(username: str):
     user = await UserRepository.get_by_username(username)
 
     if user is None:
-        return {"error": "User not found"}
+        raise HTTPException(
+            status_code=404,
+            detail="Пользователь не найден",
+        )
 
-    return {
-        "id": user.id,
-        "role_id": user.role_id,
-        "username": user.username,
-        "created_at": user.created_at,
-    }
+    return user
