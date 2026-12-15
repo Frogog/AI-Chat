@@ -6,6 +6,8 @@ python-multipart==0.0.12
 sqlalchemy
 asyncpg
 greenlet
+passlib
+argon2-cffi
 #pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu121
 #pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 #pip install huggingface-hub
