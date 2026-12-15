@@ -1545,3 +1545,46 @@ button {
     color: #dc2626;
     border-color: #fecaca;
 }
+
+
+
+/* ========================================
+   ДЕЙСТВИЯ В ШАПКЕ
+======================================== */
+
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+/* Кнопка "Заменить рекрутера" */
+
+.change-hr-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+
+    height: 40px;
+    padding: 0 14px;
+
+    border: 1px solid #d8d0ff;
+    border-radius: 9px;
+
+    background: #f0edff;
+    color: #6955d9;
+
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+
+    transition: background 0.2s, border-color 0.2s;
+}
+
+.change-hr-button:hover {
+    background: #e5dfff;
+    border-color: #bdb0ff;
+}
+
+

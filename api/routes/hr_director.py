@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
+
+from api.routes.currentUser import get_current_user
 from database.connection import async_session
 from database.models  import Candidate, Vacancy, User
 from database.models import VacancyCandidate
@@ -19,18 +21,18 @@ class ReassignPayload(BaseModel):
 
 
 
-# async def require_hr_director(current_user: User = Depends(get_current_user)) -> User:
-#     if current_user.role != "hr_director":
-#         raise HTTPException(
-#             status_code=status.HTTP_403_FORBIDDEN,
-#             detail="Доступ разрешен только HR-директору"
-#         )
-#     return current_user
+async def require_hr_director(current_user: User = Depends(get_current_user)) -> User:
+    if current_user.role_id != 2:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Доступ разрешен только HR-директору"
+        )
+    return current_user
 
 
 @router.get("/pending-candidates")
 # async def pending_candidates(current_user=Depends(require_hr_director)):
-async def pending_candidates():
+async def pending_candidates(current_user=Depends(require_hr_director)):
     """
     Возвращает кандидатов, на сообщения которых рекрутер
     не отвечал более 5 дней.
@@ -110,7 +112,7 @@ async def pending_candidates():
 
 
 @router.get("/recruiters")
-async def list_recruiters():
+async def list_recruiters(current_user=Depends(require_hr_director)):
     """Список всех активных рекрутеров, которым можно передать кандидата."""
     stmt = (select(
         User.id,
@@ -129,7 +131,7 @@ async def list_recruiters():
 @router.post("/reassign")
 async def reassign_candidate(
     payload: ReassignPayload,
-        # current_user=Depends(require_hr_director),
+    current_user=Depends(require_hr_director),
 ):
 
     # Проверяем, что кандидат существует
