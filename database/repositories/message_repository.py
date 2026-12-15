@@ -35,6 +35,22 @@ class MessageRepository:
             return await session.get(Message, message_id)
 
     @staticmethod
+    async def get_by_external_id(
+            channel: str,
+            chat_id: str,
+            external_id: str,
+    ) -> Message | None:
+        async with async_session() as session:
+            result = await session.execute(
+                select(Message).where(
+                    Message.channel == channel,
+                    Message.chat_id == chat_id,
+                    Message.external_id == external_id,
+                )
+            )
+            return result.scalar_one_or_none()
+
+    @staticmethod
     async def create(data: dict) -> Message:
         async with async_session() as session:
             message = Message(**data)
@@ -42,3 +58,4 @@ class MessageRepository:
             await session.commit()
             await session.refresh(message)
             return message
+
