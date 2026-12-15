@@ -1075,39 +1075,6 @@ async def get_candidate_messages(candidate_id: int):
         "messages": [serialize_message(m) for m in messages],
     }
 
-#
-# @app.get("/api/candidates/{candidate_id}/messages")
-# async def get_candidate_messages(candidate_id: int):
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     if candidate is None:
-#         raise HTTPException(
-#             status_code=404,
-#             detail="Кандидат не найден",
-#         )
-#
-#     messages = read_collection(
-#         MESSAGES_FILE,
-#         "messages",
-#     )
-#
-#     result = [
-#         message
-#         for message in messages
-#         if message["candidate_id"] == candidate_id
-#     ]
-#
-#     result.sort(key=lambda message: message["sent_at"])
-#
-#     return {
-#         "candidate": candidate,
-#         "messages": result,
-#     }
 
 @app.get("/api/candidates/{candidate_id}/channels")
 async def get_candidate_channels(candidate_id: int):
@@ -1130,30 +1097,6 @@ async def get_candidate_channels(candidate_id: int):
         ],
     }
 
-#
-# @app.get("/api/candidates/{candidate_id}/channels")
-# async def get_candidate_channels(candidate_id: int):
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     if candidate is None:
-#         raise HTTPException(
-#             status_code=404,
-#             detail="Кандидат не найден",
-#         )
-#
-#     links = get_candidate_channel_links(candidate_id)
-#
-#
-#     return {
-#         "candidate": candidate,
-#         "channels": links,
-#     }
-#
 
 # ============================================================
 # 10. ОТПРАВКА СООБЩЕНИЯ ОТ HR
@@ -1173,13 +1116,7 @@ async def create_candidate_message(
         )
 
     # Проверяем кандидата.
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
-
+    candidate = await CandidateRepository.get_by_id(candidate_id)
     if candidate is None:
         raise HTTPException(
             status_code=404,
@@ -1190,13 +1127,12 @@ async def create_candidate_message(
 
     # Для VK находим привязанный диалог кандидата.
     if body.channel == "vk":
-        links = get_candidate_channel_links(candidate_id)
+        links = await CandidateChannelRepository.get_by_candidate(
+            candidate_id
+        )
 
         vk_link = next(
-            (
-                link for link in links
-                if link["channel"] == "vk"
-            ),
+            (link for link in links if link.channel == "vk"),
             None,
         )
 
@@ -1206,7 +1142,7 @@ async def create_candidate_message(
                 detail="У кандидата нет привязанного VK-диалога",
             )
 
-        chat_id = vk_link["chat_id"]
+        chat_id = vk_link.chat_id
 
         if vk_adapter is None:
             raise HTTPException(
@@ -1214,29 +1150,26 @@ async def create_candidate_message(
                 detail="VK-адаптер не запущен",
             )
 
-        # Отправляем сообщение через VK.
         try:
             await vk_adapter.send(
                 chat_id=chat_id,
                 text=content,
             )
-
         except Exception as error:
             print(f"[ERROR] Ошибка отправки VK: {error}")
-
             raise HTTPException(
                 status_code=502,
                 detail="Не удалось отправить сообщение через VK",
             )
+
     # Для Telegram находим привязанный диалог кандидата.
     if body.channel == "telegram":
-        links = get_candidate_channel_links(candidate_id)
+        links = await CandidateChannelRepository.get_by_candidate(
+            candidate_id
+        )
 
         telegram_link = next(
-            (
-                link for link in links
-                if link["channel"] == "telegram"
-            ),
+            (link for link in links if link.channel == "telegram"),
             None,
         )
 
@@ -1246,7 +1179,7 @@ async def create_candidate_message(
                 detail="У кандидата нет привязанного Telegram-диалога",
             )
 
-        chat_id = telegram_link["chat_id"]
+        chat_id = telegram_link.chat_id
 
         if telegram_adapter is None:
             raise HTTPException(
@@ -1254,82 +1187,214 @@ async def create_candidate_message(
                 detail="Telegram-адаптер не запущен",
             )
 
-        # Отправляем сообщение через Telegram.
         try:
             await telegram_adapter.send(
                 chat_id=chat_id,
                 text=content,
             )
-
         except Exception as error:
             print(f"[ERROR] Ошибка отправки Telegram: {error}")
-
             raise HTTPException(
                 status_code=502,
                 detail="Не удалось отправить сообщение через Telegram",
             )
+
     # Сохраняем сообщение только после успешной отправки.
-    with DATA_LOCK:
-        candidates = read_collection(
-            CANDIDATES_FILE,
-            "candidates",
-        )
+    timestamp = datetime.now(timezone.utc)
 
-        candidate = find_candidate(candidates, candidate_id)
+    new_message = await MessageRepository.create({
+        "candidate_id": candidate_id,
+        "sender": "hr",
+        "channel": body.channel,
+        "chat_id": chat_id,
+        "external_id": body.external_id,
+        "content": content,
+        "sent_at": timestamp,
+    })
 
-        if candidate is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Кандидат не найден",
-            )
-
-        messages = read_collection(
-            MESSAGES_FILE,
-            "messages",
-        )
-
-        new_id = max(
-            (
-                message["id"]
-                for message in messages
-                if isinstance(message.get("id"), int)
-            ),
-            default=0,
-        ) + 1
-
-        timestamp = get_current_timestamp()
-
-        new_message = {
-            "id": new_id,
-            "candidate_id": candidate_id,
-            "sender": "hr",
-            "channel": body.channel,
-            "chat_id": chat_id,
-            "external_id": body.external_id,
-            "content": content,
-            "sent_at": timestamp,
-        }
-
-        messages.append(new_message)
-
-        candidate["last_message_at"] = timestamp
-
-        write_collection(
-            CANDIDATES_FILE,
-            "candidates",
-            candidates,
-        )
-
-        write_collection(
-            MESSAGES_FILE,
-            "messages",
-            messages,
-        )
+    # Обновляем last_message_at у кандидата.
+    await CandidateRepository.update(
+        candidate_id,
+        {"last_message_at": timestamp},
+    )
 
     return {
         "status": "sent",
-        "message": new_message,
+        "message": serialize_message(new_message),
     }
+
+#
+# @app.post("/api/candidates/{candidate_id}/messages")
+# async def create_candidate_message(
+#     candidate_id: int,
+#     body: MessageCreate,
+# ):
+#     content = body.content.strip()
+#
+#     if not content:
+#         raise HTTPException(
+#             status_code=400,
+#             detail="Сообщение не может быть пустым",
+#         )
+#
+#     # Проверяем кандидата.
+#     candidates = read_collection(
+#         CANDIDATES_FILE,
+#         "candidates",
+#     )
+#
+#     candidate = find_candidate(candidates, candidate_id)
+#
+#     if candidate is None:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Кандидат не найден",
+#         )
+#
+#     chat_id = body.chat_id
+#
+#     # Для VK находим привязанный диалог кандидата.
+#     if body.channel == "vk":
+#         links = get_candidate_channel_links(candidate_id)
+#
+#         vk_link = next(
+#             (
+#                 link for link in links
+#                 if link["channel"] == "vk"
+#             ),
+#             None,
+#         )
+#
+#         if vk_link is None:
+#             raise HTTPException(
+#                 status_code=400,
+#                 detail="У кандидата нет привязанного VK-диалога",
+#             )
+#
+#         chat_id = vk_link["chat_id"]
+#
+#         if vk_adapter is None:
+#             raise HTTPException(
+#                 status_code=503,
+#                 detail="VK-адаптер не запущен",
+#             )
+#
+#         # Отправляем сообщение через VK.
+#         try:
+#             await vk_adapter.send(
+#                 chat_id=chat_id,
+#                 text=content,
+#             )
+#
+#         except Exception as error:
+#             print(f"[ERROR] Ошибка отправки VK: {error}")
+#
+#             raise HTTPException(
+#                 status_code=502,
+#                 detail="Не удалось отправить сообщение через VK",
+#             )
+#     # Для Telegram находим привязанный диалог кандидата.
+#     if body.channel == "telegram":
+#         links = get_candidate_channel_links(candidate_id)
+#
+#         telegram_link = next(
+#             (
+#                 link for link in links
+#                 if link["channel"] == "telegram"
+#             ),
+#             None,
+#         )
+#
+#         if telegram_link is None:
+#             raise HTTPException(
+#                 status_code=400,
+#                 detail="У кандидата нет привязанного Telegram-диалога",
+#             )
+#
+#         chat_id = telegram_link["chat_id"]
+#
+#         if telegram_adapter is None:
+#             raise HTTPException(
+#                 status_code=503,
+#                 detail="Telegram-адаптер не запущен",
+#             )
+#
+#         # Отправляем сообщение через Telegram.
+#         try:
+#             await telegram_adapter.send(
+#                 chat_id=chat_id,
+#                 text=content,
+#             )
+#
+#         except Exception as error:
+#             print(f"[ERROR] Ошибка отправки Telegram: {error}")
+#
+#             raise HTTPException(
+#                 status_code=502,
+#                 detail="Не удалось отправить сообщение через Telegram",
+#             )
+#     # Сохраняем сообщение только после успешной отправки.
+#     with DATA_LOCK:
+#         candidates = read_collection(
+#             CANDIDATES_FILE,
+#             "candidates",
+#         )
+#
+#         candidate = find_candidate(candidates, candidate_id)
+#
+#         if candidate is None:
+#             raise HTTPException(
+#                 status_code=404,
+#                 detail="Кандидат не найден",
+#             )
+#
+#         messages = read_collection(
+#             MESSAGES_FILE,
+#             "messages",
+#         )
+#
+#         new_id = max(
+#             (
+#                 message["id"]
+#                 for message in messages
+#                 if isinstance(message.get("id"), int)
+#             ),
+#             default=0,
+#         ) + 1
+#
+#         timestamp = get_current_timestamp()
+#
+#         new_message = {
+#             "id": new_id,
+#             "candidate_id": candidate_id,
+#             "sender": "hr",
+#             "channel": body.channel,
+#             "chat_id": chat_id,
+#             "external_id": body.external_id,
+#             "content": content,
+#             "sent_at": timestamp,
+#         }
+#
+#         messages.append(new_message)
+#
+#         candidate["last_message_at"] = timestamp
+#
+#         write_collection(
+#             CANDIDATES_FILE,
+#             "candidates",
+#             candidates,
+#         )
+#
+#         write_collection(
+#             MESSAGES_FILE,
+#             "messages",
+#             messages,
+#         )
+#
+#     return {
+#         "status": "sent",
+#         "message": new_message,
+#     }
 
 
 
