@@ -13,7 +13,7 @@
 
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
-                         Roboto, Arial, sans-serif;
+            Roboto, Arial, sans-serif;
             background: #f5f6fa;
             color: #252538;
             min-height: 100vh;
@@ -411,249 +411,289 @@
 </head>
 <body>
 
-    <div class="app-container">
+<div class="app-container">
 
-        <header class="app-header">
-            <div class="logo">
-                <span class="logo-icon">AI</span>
-                <span>AI-Chat</span>
+    <header class="app-header">
+        <div class="logo">
+            <span class="logo-icon">AI</span>
+            <span>AI-Chat</span>
+        </div>
+
+        <div class="header-right">
+            <span class="role-badge">HR-директор</span>
+            <a href="/" class="header-link">← В приложение</a>
+        </div>
+    </header>
+
+    <main class="app-content">
+
+        <div class="page-heading">
+            <h1>Передача кандидатов</h1>
+            <p>
+                Кандидаты, на сообщения которых рекрутер
+                не отвечал более 5 дней. Назначьте
+                нового рекрутера, чтобы не потерять кандидата.
+            </p>
+        </div>
+
+        <div id="transferList" class="transfer-list">
+            <div class="loading-state">
+                Загрузка списка...
             </div>
+        </div>
 
-            <div class="header-right">
-                <span class="role-badge">HR-директор</span>
-                <a href="/" class="header-link">← В приложение</a>
-            </div>
-        </header>
+    </main>
 
-        <main class="app-content">
+    <footer class="app-footer">
+        AI-Chat · HR Communication Platform
+    </footer>
 
-            <div class="page-heading">
-                <h1>Передача кандидатов</h1>
-                <p>
-                    Кандидаты, на сообщения которых рекрутер
-                    не отвечал более 5 дней. Назначьте
-                    нового рекрутера, чтобы не потерять кандидата.
-                </p>
-            </div>
+</div>
 
-            <div id="transferList" class="transfer-list">
-                <div class="loading-state">
-                    Загрузка списка...
-                </div>
-            </div>
+<div class="toast-container" id="toastContainer"></div>
 
-        </main>
+<script>
+    "use strict";
 
-        <footer class="app-footer">
-            AI-Chat · HR Communication Platform
-        </footer>
 
-    </div>
+    async function apiFetch(url, options = {}) {
+        const token = localStorage.getItem("auth_token");
+        const res = await fetch(url, {
+            ...options,
+            headers: {
+                "Content-Type": "application/json",
+                ...(token ? {Authorization: `Bearer ${token}`} : {}),
+                ...(options.headers || {}),
+            },
+        });
+        if (res.status === 401) {
+            localStorage.removeItem("auth_token");
+            window.location.href = "/login";
+            throw new Error("Unauthorized");
+        }
+        return res;
+    }
 
-    <div class="toast-container" id="toastContainer"></div>
+    const currentUser = JSON.parse(
+        localStorage.getItem("auth_user") || "null"
+    );
 
-    <script>
-        "use strict";
+    // ========================================
+    // НАСТРОЙКИ API
+    // ========================================
 
-        // ========================================
-        // НАСТРОЙКИ API
-        // ========================================
+    const API_PENDING = "/api/hr-director/pending-candidates";
+    const API_RECRUITERS = "/api/hr-director/recruiters";
+    const API_REASSIGN = "/api/hr-director/reassign";
 
-        const API_PENDING = "/api/hr-director/pending-candidates";
-        const API_RECRUITERS = "/api/hr-director/recruiters";
-        const API_REASSIGN = "/api/hr-director/reassign";
+    // ========================================
+    // ЭЛЕМЕНТЫ
+    // ========================================
 
-        // ========================================
-        // ЭЛЕМЕНТЫ
-        // ========================================
+    const transferList = document.getElementById("transferList");
+    const toastContainer = document.getElementById("toastContainer");
 
-        const transferList = document.getElementById("transferList");
-        const toastContainer = document.getElementById("toastContainer");
+    // ========================================
+    // СОСТОЯНИЕ
+    // ========================================
 
-        // ========================================
-        // СОСТОЯНИЕ
-        // ========================================
+    const state = {
+        pending: [],
+        recruiters: []
+    };
 
-        const state = {
-            pending: [],
-            recruiters: []
-        };
+    // ========================================
+    // ВСПОМОГАТЕЛЬНОЕ
+    // ========================================
 
-        // ========================================
-        // ВСПОМОГАТЕЛЬНОЕ
-        // ========================================
+    function escapeHTML(value) {
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[char]);
+    }
 
-        function escapeHTML(value) {
-            return String(value ?? "").replace(/[&<>"']/g, char => ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#039;"
-            })[char]);
+    function formatDate(value) {
+        if (!value) return "—";
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return "—";
+        return date.toLocaleString("ru-RU", {
+            day: "2-digit",
+            month: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+    }
+
+    function daysSince(value) {
+        if (!value) return null;
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return null;
+        const diffMs = Date.now() - date.getTime();
+        return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    }
+
+    function showToast(text, type = "success") {
+        const toast = document.createElement("div");
+        toast.className = `toast ${type}`;
+        toast.textContent = text;
+        toastContainer.appendChild(toast);
+        setTimeout(() => {
+            toast.style.opacity = "0";
+            toast.style.transition = "opacity 0.3s";
+            setTimeout(() => toast.remove(), 300);
+        }, 3500);
+    }
+
+    // ========================================
+    // ЗАГРУЗКА ДАННЫХ
+    // ========================================
+
+    async function loadData() {
+        if (currentUser.role_id != 2) {
+            const appContent = document.querySelector('.app-content');
+if (appContent) {
+  appContent.innerHTML = '<div class="page-heading"> <h1>Вы не являетесь HR-директором </h1></div>';
+}
+            throw new Error(
+                `Вы не являетесь HR-директором`
+            );
         }
 
-        function formatDate(value) {
-            if (!value) return "—";
-            const date = new Date(value);
-            if (Number.isNaN(date.getTime())) return "—";
-            return date.toLocaleString("ru-RU", {
-                day: "2-digit",
-                month: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit"
-            });
-        }
 
-        function daysSince(value) {
-            if (!value) return null;
-            const date = new Date(value);
-            if (Number.isNaN(date.getTime())) return null;
-            const diffMs = Date.now() - date.getTime();
-            return Math.floor(diffMs / (1000 * 60 * 60 * 24));
-        }
-
-        function showToast(text, type = "success") {
-            const toast = document.createElement("div");
-            toast.className = `toast ${type}`;
-            toast.textContent = text;
-            toastContainer.appendChild(toast);
-            setTimeout(() => {
-                toast.style.opacity = "0";
-                toast.style.transition = "opacity 0.3s";
-                setTimeout(() => toast.remove(), 300);
-            }, 3500);
-        }
-
-        // ========================================
-        // ЗАГРУЗКА ДАННЫХ
-        // ========================================
-
-        async function loadData() {
-            transferList.innerHTML = `
+        transferList.innerHTML = `
                 <div class="loading-state">
                     Загрузка списка...
                 </div>
             `;
 
-            try {
-                const [pendingRes, recruitersRes] = await Promise.all([
-                    fetch(API_PENDING),
-                    fetch(API_RECRUITERS)
-                ]);
-
-                if (!pendingRes.ok) {
+        try {
+            const [pendingRes, recruitersRes] = await Promise.all([
+                apiFetch(API_PENDING),
+                apiFetch(API_RECRUITERS)
+            ]);
+            console.log(currentUser)
+            if (!pendingRes.ok) {
+                if (currentUser.role_id != 2) {
+                    throw new Error(
+                        `Вы не являетесь HR-директором`
+                    );
+                } else {
                     throw new Error(
                         `Ошибка загрузки кандидатов: ${pendingRes.status}`
                     );
                 }
-                if (!recruitersRes.ok) {
-                    throw new Error(
-                        `Ошибка загрузки рекрутеров: ${recruitersRes.status}`
-                    );
-                }
+            }
+            if (!recruitersRes.ok) {
+                throw new Error(
+                    `Ошибка загрузки рекрутеров: ${recruitersRes.status}`
+                );
+            }
 
-                const pendingData = await pendingRes.json();
-                const recruitersData = await recruitersRes.json();
+            const pendingData = await pendingRes.json();
+            const recruitersData = await recruitersRes.json();
 
-                state.pending =
-                    pendingData.items ||
-                    pendingData.candidates ||
-                    pendingData.pending ||
-                    [];
+            state.pending =
+                pendingData.items ||
+                pendingData.candidates ||
+                pendingData.pending ||
+                [];
 
-                state.recruiters =
-                    recruitersData.recruiters ||
-                    recruitersData.items ||
-                    [];
+            state.recruiters =
+                recruitersData.recruiters ||
+                recruitersData.items ||
+                [];
 
-                renderList();
+            renderList();
 
-            } catch (error) {
-                console.error("Ошибка загрузки:", error);
-                transferList.innerHTML = `
+        } catch (error) {
+            console.error("Ошибка загрузки:", error);
+            transferList.innerHTML = `
                     <div class="error-state">
                         Не удалось загрузить данные.<br>
                         ${escapeHTML(error.message)}
                     </div>
                 `;
-            }
         }
+    }
 
-        // ========================================
-        // ОТОБРАЖЕНИЕ
-        // ========================================
+    // ========================================
+    // ОТОБРАЖЕНИЕ
+    // ========================================
 
-        function renderList() {
-            if (!state.pending.length) {
-                transferList.innerHTML = `
+    function renderList() {
+        if (!state.pending.length) {
+            transferList.innerHTML = `
                     <div class="empty-state">
                         Нет кандидатов, требующих передачи —
                         все рекрутеры отвечают вовремя 🎉
                     </div>
                 `;
-                return;
-            }
-
-            transferList.innerHTML = state.pending
-                .map((item, index) => renderCard(item, index))
-                .join("");
-
-            // Привязываем обработчики
-            transferList
-                .querySelectorAll(".reassign-button")
-                .forEach(btn => {
-                    btn.addEventListener("click", () => {
-                        const index = Number(btn.dataset.index);
-                        handleReassign(index, btn);
-                    });
-                });
+            return;
         }
 
-        function renderCard(item, index) {
-            const candidate =
-                item.candidate || item;
-            const recruiter =
-                item.recruiter || item.current_recruiter || {};
-            const lastActivity =
-                item.last_activity_at ||
-                item.last_message_at ||
-                candidate.last_message_at;
+        transferList.innerHTML = state.pending
+            .map((item, index) => renderCard(item, index))
+            .join("");
 
-            const days = daysSince(lastActivity);
-            const waitLabel =
-                days !== null
-                    ? `Не отвечает ${days} дн.`
-                    : "Не отвечает > 5 дней";
+        // Привязываем обработчики
+        transferList
+            .querySelectorAll(".reassign-button")
+            .forEach(btn => {
+                btn.addEventListener("click", () => {
+                    const index = Number(btn.dataset.index);
+                    handleReassign(index, btn);
+                });
+            });
+    }
 
-            const waitClass =
-                days !== null && days >= 7 ? "" : "warning";
+    function renderCard(item, index) {
+        const candidate =
+            item.candidate || item;
+        const recruiter =
+            item.recruiter || item.current_recruiter || {};
+        const lastActivity =
+            item.last_activity_at ||
+            item.last_message_at ||
+            candidate.last_message_at;
 
-            // Ссылка на историю переписки.
-            // Если у вас в основном приложении чат открывается
-            // по URL вида /chat/{candidate_id} — используйте его.
-            // Иначе — откройте приложение и передайте id:
-            const historyHref =
-                item.history_url ||
-                item.chat_url ||
-                `/?candidate=${encodeURIComponent(candidate.id)}`;
+        const days = daysSince(lastActivity);
+        const waitLabel =
+            days !== null
+                ? `Не отвечает ${days} дн.`
+                : "Не отвечает > 5 дней";
 
-            // Опции нового рекрутера — исключаем текущего
-            const currentRecruiterId =
-                recruiter.id ?? item.recruiter_id ?? null;
+        const waitClass =
+            days !== null && days >= 7 ? "" : "warning";
 
-            const optionsHTML = state.recruiters
-                .filter(r => r.id !== currentRecruiterId)
-                .map(r => `
+        // Ссылка на историю переписки.
+        // Если у вас в основном приложении чат открывается
+        // по URL вида /chat/{candidate_id} — используйте его.
+        // Иначе — откройте приложение и передайте id:
+        const historyHref =
+            item.history_url ||
+            item.chat_url ||
+            `/?candidate=${encodeURIComponent(candidate.id)}`;
+
+        // Опции нового рекрутера — исключаем текущего
+        const currentRecruiterId =
+            recruiter.id ?? item.recruiter_id ?? null;
+
+        const optionsHTML = state.recruiters
+            .filter(r => r.id !== currentRecruiterId)
+            .map(r => `
                     <option value="${r.id}">
                         ${escapeHTML(r.name || r.username || `Рекрутер #${r.id}`)}
                     </option>
                 `)
-                .join("");
+            .join("");
 
-            const noOptions = !optionsHTML;
+        const noOptions = !optionsHTML;
 
-            return `
+        return `
                 <div class="transfer-card" data-index="${index}">
                     <div class="transfer-card-head">
                         <div>
@@ -662,10 +702,10 @@
                             </div>
                             <div class="transfer-vacancy">
                                 ${escapeHTML(
-                                    item.vacancy_title ||
-                                    candidate.vacancy_title ||
-                                    "Вакансия не указана"
-                                )}
+            item.vacancy_title ||
+            candidate.vacancy_title ||
+            "Вакансия не указана"
+        )}
                             </div>
                         </div>
                         <span class="transfer-wait-badge ${waitClass}">
@@ -680,10 +720,10 @@
                             </span>
                             <span class="transfer-meta-value recruiter">
                                 ${escapeHTML(
-                                    recruiter.name ||
-                                    recruiter.username ||
-                                    `Рекрутер #${currentRecruiterId ?? "—"}`
-                                )}
+            recruiter.name ||
+            recruiter.username ||
+            `Рекрутер #${currentRecruiterId ?? "—"}`
+        )}
                             </span>
                         </div>
                         <div class="transfer-meta-item">
@@ -708,8 +748,8 @@
                                 ${noOptions ? "disabled" : ""}
                             >
                                 ${noOptions
-                                    ? `<option value="">Нет доступных рекрутеров</option>`
-                                    : `<option value="">Выберите рекрутера</option>${optionsHTML}`}
+            ? `<option value="">Нет доступных рекрутеров</option>`
+            : `<option value="">Выберите рекрутера</option>${optionsHTML}`}
                             </select>
 
                             <button
@@ -724,102 +764,102 @@
                     </div>
                 </div>
             `;
+    }
+
+    // ========================================
+    // ОБРАБОТКА СМЕНЫ ВЫБОРА (активирует кнопку)
+    // ========================================
+
+    transferList.addEventListener("change", (event) => {
+        const target = event.target;
+        if (!target.classList.contains("reassign-select")) return;
+
+        const index = target.dataset.index;
+        const button = transferList.querySelector(
+            `.reassign-button[data-index="${index}"]`
+        );
+        if (button) {
+            button.disabled = !target.value;
+        }
+    });
+
+    // ========================================
+    // НАЗНАЧЕНИЕ НОВОГО РЕКРУТЕРА
+    // ========================================
+
+    async function handleReassign(index, buttonEl) {
+        const card = transferList.querySelector(
+            `.transfer-card[data-index="${index}"]`
+        );
+        if (!card) return;
+
+        const select = card.querySelector(".reassign-select");
+        const newRecruiterId = Number(select.value);
+
+        if (!newRecruiterId) {
+            showToast("Выберите рекрутера", "error");
+            return;
         }
 
-        // ========================================
-        // ОБРАБОТКА СМЕНЫ ВЫБОРА (активирует кнопку)
-        // ========================================
+        const item = state.pending[index];
+        const candidate =
+            item.candidate || item;
+        const candidateId = candidate.id;
 
-        transferList.addEventListener("change", (event) => {
-            const target = event.target;
-            if (!target.classList.contains("reassign-select")) return;
-
-            const index = target.dataset.index;
-            const button = transferList.querySelector(
-                `.reassign-button[data-index="${index}"]`
-            );
-            if (button) {
-                button.disabled = !target.value;
-            }
-        });
-
-        // ========================================
-        // НАЗНАЧЕНИЕ НОВОГО РЕКРУТЕРА
-        // ========================================
-
-        async function handleReassign(index, buttonEl) {
-            const card = transferList.querySelector(
-                `.transfer-card[data-index="${index}"]`
-            );
-            if (!card) return;
-
-            const select = card.querySelector(".reassign-select");
-            const newRecruiterId = Number(select.value);
-
-            if (!newRecruiterId) {
-                showToast("Выберите рекрутера", "error");
-                return;
-            }
-
-            const item = state.pending[index];
-            const candidate =
-                item.candidate || item;
-            const candidateId = candidate.id;
-
-            if (!candidateId) {
-                showToast("Не удалось определить кандидата", "error");
-                return;
-            }
-
-            buttonEl.disabled = true;
-            buttonEl.textContent = "Назначение...";
-
-            try {
-                const response = await fetch(API_REASSIGN, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        candidate_id: candidateId,
-                        new_recruiter_id: newRecruiterId
-                    })
-                });
-
-                const data = await response.json().catch(() => ({}));
-
-                if (!response.ok) {
-                    throw new Error(
-                        data.detail ||
-                        data.message ||
-                        `Ошибка сервера: ${response.status}`
-                    );
-                }
-
-                showToast(
-                    `Кандидат «${candidate.name || candidateId}» передан новому рекрутеру`,
-                    "success"
-                );
-
-                // Убираем карточку из списка
-                state.pending.splice(index, 1);
-                renderList();
-
-            } catch (error) {
-                console.error("Ошибка назначения:", error);
-                showToast(
-                    error.message || "Не удалось назначить рекрутера",
-                    "error"
-                );
-                buttonEl.disabled = false;
-                buttonEl.textContent = "Назначить";
-            }
+        if (!candidateId) {
+            showToast("Не удалось определить кандидата", "error");
+            return;
         }
 
-        // ========================================
-        // СТАРТ
-        // ========================================
+        buttonEl.disabled = true;
+        buttonEl.textContent = "Назначение...";
 
-        loadData();
-    </script>
+        try {
+            const response = await apiFetch(API_REASSIGN, {
+                method: "POST",
+                headers: {"Content-Type": "application/json"},
+                body: JSON.stringify({
+                    candidate_id: candidateId,
+                    new_recruiter_id: newRecruiterId
+                })
+            });
+
+            const data = await response.json().catch(() => ({}));
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail ||
+                    data.message ||
+                    `Ошибка сервера: ${response.status}`
+                );
+            }
+
+            showToast(
+                `Кандидат «${candidate.name || candidateId}» передан новому рекрутеру`,
+                "success"
+            );
+
+            // Убираем карточку из списка
+            state.pending.splice(index, 1);
+            renderList();
+
+        } catch (error) {
+            console.error("Ошибка назначения:", error);
+            showToast(
+                error.message || "Не удалось назначить рекрутера",
+                "error"
+            );
+            buttonEl.disabled = false;
+            buttonEl.textContent = "Назначить";
+        }
+    }
+
+    // ========================================
+    // СТАРТ
+    // ========================================
+
+    loadData();
+</script>
 
 </body>
 </html>
