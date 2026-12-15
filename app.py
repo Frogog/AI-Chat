@@ -1528,3 +1528,8 @@ async def me(current_user: CurrentUser = Depends(get_current_user)):
         "role_id": current_user.role_id,
         "role": current_user.role,
     }
+
+
+@app.get("/change-hr")
+async def change_hr():
+    return FileResponse(STATIC_DIR / "hr-change-recruter.html")
