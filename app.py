@@ -1061,44 +1061,6 @@ async def create_candidate_from_inbox(body: InboxCandidateCreate):
 # 8. КАНДИДАТЫ
 # ============================================================
 
-@app.get("/api/vacancies/{vacancy_id}/candidates")
-async def get_vacancy_candidates(vacancy_id: int):
-    vacancies = read_collection(
-        VACANCIES_FILE,
-        "vacancies",
-    )
-
-    vacancy = next(
-        (
-            item
-            for item in vacancies
-            if item["id"] == vacancy_id
-        ),
-        None,
-    )
-
-    if vacancy is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Вакансия не найдена",
-        )
-
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    result = [
-        candidate
-        for candidate in candidates
-        if candidate["vacancy_id"] == vacancy_id
-    ]
-
-    return {
-        "vacancy": vacancy,
-        "candidates": result,
-    }
-
 
 # ============================================================
 # 9. СООБЩЕНИЯ КАНДИДАТА

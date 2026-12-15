@@ -1,7 +1,6 @@
 from sqlalchemy import select, func
-
 from database.connection import async_session
-from database.models import Vacancy, VacancyCandidate
+from database.models import Vacancy, VacancyCandidate, Candidate
 
 
 class VacancyRepository:
@@ -34,6 +33,21 @@ class VacancyRepository:
     async def get_by_id(vacancy_id: int) -> Vacancy | None:
         async with async_session() as session:
             return await session.get(Vacancy, vacancy_id)
+
+    @staticmethod
+    async def get_candidates(vacancy_id: int):
+        async with async_session() as session:
+            result = await session.execute(
+                select(Candidate)
+                .join(
+                    VacancyCandidate,
+                    VacancyCandidate.candidate_id == Candidate.id,
+                )
+                .where(VacancyCandidate.vacancy_id == vacancy_id)
+                .order_by(Candidate.id)
+            )
+
+            return list(result.scalars().all())
 
     @staticmethod
     async def create(data: dict) -> Vacancy:
