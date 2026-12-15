@@ -31,6 +31,21 @@ class CandidateChannelRepository:
             return result.scalar_one_or_none()
 
     @staticmethod
+    async def get_by_candidate_and_channel(
+            candidate_id: int,
+            channel: str,
+    ) -> list[CandidateChannel]:
+        """Все привязки кандидата в указанном канале."""
+        async with async_session() as session:
+            result = await session.execute(
+                select(CandidateChannel).where(
+                    CandidateChannel.candidate_id == candidate_id,
+                    CandidateChannel.channel == channel,
+                )
+            )
+            return list(result.scalars().all())
+
+    @staticmethod
     async def add(
         candidate_id: int,
         channel: str,
