@@ -35,7 +35,7 @@ from core.ws_manager import WSManager
 import asyncio
 from dotenv import load_dotenv
 
-from database.repositories import MessageRepository
+from database.repositories import MessageRepository, CandidateChannelRepository, CandidateRepository
 
 load_dotenv()
 
@@ -763,79 +763,6 @@ async def get_inbox_groups():
     return result
 
 
-# def get_inbox_groups():
-#     """Возвращает непривязанные обращения, сгруппированные по диалогам."""
-#
-#     messages = read_collection(
-#         MESSAGES_FILE,
-#         "messages",
-#     )
-#
-#     groups = {}
-#
-#     for message in messages:
-#         # Берём только сообщения без привязанного кандидата.
-#         if message.get("candidate_id") is not None:
-#             continue
-#
-#         channel = message.get("channel")
-#         chat_id = message.get("chat_id")
-#
-#         if not channel or not chat_id:
-#             continue
-#
-#         key = (channel, str(chat_id))
-#
-#         if key not in groups:
-#             groups[key] = {
-#                 "channel": channel,
-#                 "chat_id": str(chat_id),
-#                 "user_id": message.get("user_id"),
-#                 "user_name": message.get("user_name"),
-#                 "messages": [],
-#             }
-#
-#         group = groups[key]
-#         group["messages"].append(message)
-#
-#         # Сохраняем имя и ID, если они появились в одном из сообщений.
-#         if message.get("user_id"):
-#             group["user_id"] = message["user_id"]
-#
-#         if message.get("user_name"):
-#             group["user_name"] = message["user_name"]
-#
-#     result = []
-#
-#     for group in groups.values():
-#         group["messages"].sort(
-#             key=lambda item: item.get("sent_at") or ""
-#         )
-#
-#         last_message = group["messages"][-1]
-#
-#         result.append({
-#             "channel": group["channel"],
-#             "chat_id": group["chat_id"],
-#             "user_id": group["user_id"],
-#             "user_name": (
-#                 group["user_name"]
-#                 or group["user_id"]
-#                 or group["chat_id"]
-#             ),
-#             "last_message": last_message.get("content", ""),
-#             "last_message_at": last_message.get("sent_at"),
-#             "messages": group["messages"],
-#         })
-#
-#     result.sort(
-#         key=lambda item: item["last_message_at"] or "",
-#         reverse=True,
-#     )
-#
-#     return result
-
-
 @app.get("/api/inbox")
 async def get_inbox():
     """Возвращает список непривязанных обращений."""
@@ -872,76 +799,48 @@ async def link_inbox_to_candidate(body: InboxLinkCreate):
             detail="ID диалога не может быть пустым",
         )
 
-    with DATA_LOCK:
-        candidates = read_collection(
-            CANDIDATES_FILE,
-            "candidates",
+    # 1. Кандидат существует?
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
         )
 
-        candidate = find_candidate(candidates, candidate_id)
-
-        if candidate is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Кандидат не найден",
-            )
-
-        messages = read_collection(
-            MESSAGES_FILE,
-            "messages",
+    # 2. Сообщения диалога существуют?
+    dialog_messages = await MessageRepository.get_by_dialog(
+        channel,
+        chat_id,
+    )
+    if not dialog_messages:
+        raise HTTPException(
+            status_code=404,
+            detail="Входящее обращение не найдено",
         )
 
-        links = read_collection(
-            CHANNEL_LINKS_FILE,
-            "links",
+    # 3. Диалог не привязан к другому кандидату?
+    existing_link = await CandidateChannelRepository.get_by_external_id(
+        channel,
+        chat_id,
+    )
+    if (
+        existing_link is not None
+        and existing_link.candidate_id != candidate_id
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Этот диалог уже привязан к другому кандидату",
         )
 
-        # Находим сообщения выбранного диалога.
-        dialog_messages = [
-            message
-            for message in messages
-            if message.get("channel") == channel
-            and str(message.get("chat_id")) == chat_id
-        ]
-
-        if not dialog_messages:
-            raise HTTPException(
-                status_code=404,
-                detail="Входящее обращение не найдено",
-            )
-
-        # Проверяем, не привязан ли диалог к другому кандидату.
-        existing_link = next(
-            (
-                link for link in links
-                if link.get("channel") == channel
-                and str(link.get("chat_id")) == chat_id
-            ),
-            None,
+    # 4. У кандидата нет другого аккаунта в этом же канале?
+    candidate_channels = (
+        await CandidateChannelRepository.get_by_candidate_and_channel(
+            candidate_id,
+            channel,
         )
-
-        if (
-            existing_link is not None
-            and existing_link.get("candidate_id") != candidate_id
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Этот диалог уже привязан к другому кандидату",
-            )
-
-        # Проверяем, нет ли у кандидата другого аккаунта
-        # в этом же канале.
-        candidate_channel_link = next(
-            (
-                link for link in links
-                if link.get("candidate_id") == candidate_id
-                and link.get("channel") == channel
-                and str(link.get("chat_id")) != chat_id
-            ),
-            None,
-        )
-
-        if candidate_channel_link is not None:
+    )
+    for link in candidate_channels:
+        if link.chat_id != chat_id:
             raise HTTPException(
                 status_code=409,
                 detail=(
@@ -950,57 +849,43 @@ async def link_inbox_to_candidate(body: InboxLinkCreate):
                 ),
             )
 
-        # Проверяем, что сообщения не принадлежат другому кандидату.
-        for message in dialog_messages:
-            message_candidate_id = message.get("candidate_id")
+    # 5. Сообщения диалога не принадлежат другому кандидату?
+    for message in dialog_messages:
+        if (
+            message.candidate_id is not None
+            and message.candidate_id != candidate_id
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Сообщения этого диалога уже принадлежат "
+                    "другому кандидату"
+                ),
+            )
 
-            if (
-                message_candidate_id is not None
-                and message_candidate_id != candidate_id
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Сообщения этого диалога уже принадлежат другому кандидату",
-                )
-
-        # Создаём привязку, если её ещё нет.
-        if existing_link is None:
-            links.append({
-                "channel": channel,
-                "chat_id": chat_id,
-                "candidate_id": candidate_id,
-            })
-
-        # Привязываем всю историю диалога.
-        for message in dialog_messages:
-            message["candidate_id"] = candidate_id
-
-        # Обновляем дату последнего сообщения кандидата.
-        last_message = max(
-            dialog_messages,
-            key=lambda item: item.get("sent_at") or "",
+    # 6. Создаём привязку, если её ещё нет.
+    if existing_link is None:
+        await CandidateChannelRepository.add(
+            candidate_id=candidate_id,
+            channel=channel,
+            chat_id=chat_id,
         )
 
-        candidate["last_message_at"] = last_message.get("sent_at")
+    # 7. Привязываем всю историю диалога.
+    await MessageRepository.assign_dialog_to_candidate(
+        channel,
+        chat_id,
+        candidate_id,
+    )
 
-        # Сохраняем изменения.
-        write_collection(
-            CHANNEL_LINKS_FILE,
-            "links",
-            links,
-        )
-
-        write_collection(
-            MESSAGES_FILE,
-            "messages",
-            messages,
-        )
-
-        write_collection(
-            CANDIDATES_FILE,
-            "candidates",
-            candidates,
-        )
+    # 8. Обновляем дату последнего сообщения кандидата.
+    #    dialog_messages уже отсортирован по sent_at (asc),
+    #    поэтому последний элемент — самый свежий.
+    last_message = dialog_messages[-1]
+    await CandidateRepository.update(
+        candidate_id,
+        {"last_message_at": last_message.sent_at},
+    )
 
     return {
         "status": "linked",
@@ -1008,6 +893,159 @@ async def link_inbox_to_candidate(body: InboxLinkCreate):
         "channel": channel,
         "chat_id": chat_id,
     }
+
+
+#
+# @app.post("/api/inbox/link")
+# async def link_inbox_to_candidate(body: InboxLinkCreate):
+#     """Привязывает входящий диалог к существующему кандидату."""
+#
+#     channel = body.channel
+#     chat_id = body.chat_id.strip()
+#     candidate_id = body.candidate_id
+#
+#     if not chat_id:
+#         raise HTTPException(
+#             status_code=400,
+#             detail="ID диалога не может быть пустым",
+#         )
+#
+#     with DATA_LOCK:
+#         candidates = read_collection(
+#             CANDIDATES_FILE,
+#             "candidates",
+#         )
+#
+#         candidate = find_candidate(candidates, candidate_id)
+#
+#         if candidate is None:
+#             raise HTTPException(
+#                 status_code=404,
+#                 detail="Кандидат не найден",
+#             )
+#
+#         messages = read_collection(
+#             MESSAGES_FILE,
+#             "messages",
+#         )
+#
+#         links = read_collection(
+#             CHANNEL_LINKS_FILE,
+#             "links",
+#         )
+#
+#         # Находим сообщения выбранного диалога.
+#         dialog_messages = [
+#             message
+#             for message in messages
+#             if message.get("channel") == channel
+#             and str(message.get("chat_id")) == chat_id
+#         ]
+#
+#         if not dialog_messages:
+#             raise HTTPException(
+#                 status_code=404,
+#                 detail="Входящее обращение не найдено",
+#             )
+#
+#         # Проверяем, не привязан ли диалог к другому кандидату.
+#         existing_link = next(
+#             (
+#                 link for link in links
+#                 if link.get("channel") == channel
+#                 and str(link.get("chat_id")) == chat_id
+#             ),
+#             None,
+#         )
+#
+#         if (
+#             existing_link is not None
+#             and existing_link.get("candidate_id") != candidate_id
+#         ):
+#             raise HTTPException(
+#                 status_code=409,
+#                 detail="Этот диалог уже привязан к другому кандидату",
+#             )
+#
+#         # Проверяем, нет ли у кандидата другого аккаунта
+#         # в этом же канале.
+#         candidate_channel_link = next(
+#             (
+#                 link for link in links
+#                 if link.get("candidate_id") == candidate_id
+#                 and link.get("channel") == channel
+#                 and str(link.get("chat_id")) != chat_id
+#             ),
+#             None,
+#         )
+#
+#         if candidate_channel_link is not None:
+#             raise HTTPException(
+#                 status_code=409,
+#                 detail=(
+#                     f"У кандидата уже привязан аккаунт "
+#                     f"в канале {channel}"
+#                 ),
+#             )
+#
+#         # Проверяем, что сообщения не принадлежат другому кандидату.
+#         for message in dialog_messages:
+#             message_candidate_id = message.get("candidate_id")
+#
+#             if (
+#                 message_candidate_id is not None
+#                 and message_candidate_id != candidate_id
+#             ):
+#                 raise HTTPException(
+#                     status_code=409,
+#                     detail="Сообщения этого диалога уже принадлежат другому кандидату",
+#                 )
+#
+#         # Создаём привязку, если её ещё нет.
+#         if existing_link is None:
+#             links.append({
+#                 "channel": channel,
+#                 "chat_id": chat_id,
+#                 "candidate_id": candidate_id,
+#             })
+#
+#         # Привязываем всю историю диалога.
+#         for message in dialog_messages:
+#             message["candidate_id"] = candidate_id
+#
+#         # Обновляем дату последнего сообщения кандидата.
+#         last_message = max(
+#             dialog_messages,
+#             key=lambda item: item.get("sent_at") or "",
+#         )
+#
+#         candidate["last_message_at"] = last_message.get("sent_at")
+#
+#         # Сохраняем изменения.
+#         write_collection(
+#             CHANNEL_LINKS_FILE,
+#             "links",
+#             links,
+#         )
+#
+#         write_collection(
+#             MESSAGES_FILE,
+#             "messages",
+#             messages,
+#         )
+#
+#         write_collection(
+#             CANDIDATES_FILE,
+#             "candidates",
+#             candidates,
+#         )
+#
+#     return {
+#         "status": "linked",
+#         "candidate_id": candidate_id,
+#         "channel": channel,
+#         "chat_id": chat_id,
+#     }
 
 @app.post("/api/inbox/create-candidate")
 async def create_candidate_from_inbox(body: InboxCandidateCreate):

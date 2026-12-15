@@ -1,4 +1,4 @@
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from database.models.message import Message
 from database.connection import async_session
@@ -49,6 +49,47 @@ class MessageRepository:
                 )
             )
             return result.scalar_one_or_none()
+
+    @staticmethod
+    async def get_by_dialog(
+            channel: str,
+            chat_id: str,
+    ) -> list[Message]:
+        """Все сообщения диалога, отсортированные по времени."""
+        async with async_session() as session:
+            result = await session.execute(
+                select(Message)
+                .where(
+                    Message.channel == channel,
+                    Message.chat_id == chat_id,
+                )
+                .order_by(Message.sent_at)
+            )
+            return list(result.scalars().all())
+
+    @staticmethod
+    async def assign_dialog_to_candidate(
+            channel: str,
+            chat_id: str,
+            candidate_id: int,
+    ) -> int:
+        """Проставляет candidate_id всем сообщениям диалога.
+
+        Возвращает количество обновлённых записей.
+        """
+        async with async_session() as session:
+            result = await session.execute(
+                update(Message)
+                .where(
+                    Message.channel == channel,
+                    Message.chat_id == chat_id,
+                )
+                .values(candidate_id=candidate_id)
+            )
+            await session.commit()
+            return result.rowcount
+
+
 
     @staticmethod
     async def create(data: dict) -> Message:
