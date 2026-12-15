@@ -664,7 +664,7 @@ from api.routes import (
     candidates,
     candidate_channels,
     messages,
-    auth
+    auth, hr_director
 )
 
 app = FastAPI(
@@ -681,6 +681,9 @@ app.include_router(candidates.router)
 app.include_router(candidate_channels.router)
 app.include_router(auth.router)
 #app.include_router(messages.router)
+
+app.include_router(hr_director.router)
+
 
 app.mount(
     "/static",
