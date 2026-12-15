@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Chat — Вход</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                         Roboto, Arial, sans-serif;
+            background: #f5f6fa;
+            color: #252538;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .auth-container {
+            width: 100%;
+            max-width: 420px;
+        }
+
+        .auth-card {
+            background: #ffffff;
+            border: 1px solid #e9e9f0;
+            border-radius: 16px;
+            padding: 32px;
+            box-shadow: 0 10px 40px rgba(40, 35, 90, 0.06);
+        }
+
+        .auth-logo {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 11px;
+            font-size: 21px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+            margin-bottom: 6px;
+        }
+
+        .auth-logo-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 11px;
+            background: #6955d9;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .auth-caption {
+            text-align: center;
+            color: #9292a5;
+            font-size: 13px;
+            margin-bottom: 26px;
+        }
+
+        /* Вкладки */
+
+        .auth-tabs {
+            display: flex;
+            background: #f5f4fb;
+            border-radius: 10px;
+            padding: 4px;
+            margin-bottom: 24px;
+        }
+
+        .auth-tab {
+            flex: 1;
+            height: 38px;
+            border: none;
+            background: transparent;
+            color: #77778c;
+            font-size: 13px;
+            font-weight: 600;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background 0.2s, color 0.2s;
+        }
+
+        .auth-tab.active {
+            background: #ffffff;
+            color: #6955d9;
+            box-shadow: 0 1px 3px rgba(40, 35, 90, 0.08);
+        }
+
+        /* Формы */
+
+        .auth-form {
+            display: none;
+            flex-direction: column;
+            gap: 14px;
+        }
+
+        .auth-form.active {
+            display: flex;
+        }
+
+        .auth-field {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .auth-field label {
+            font-size: 12px;
+            font-weight: 600;
+            color: #4a4a5c;
+        }
+
+        .auth-field input {
+            width: 100%;
+            height: 44px;
+            padding: 0 14px;
+            border: 1px solid #e0e0ea;
+            border-radius: 9px;
+            font-size: 14px;
+            color: #252538;
+            background: #ffffff;
+            outline: none;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .auth-field input:focus {
+            border-color: #8c7be5;
+            box-shadow: 0 0 0 3px rgba(105, 85, 217, 0.1);
+        }
+
+        .auth-field input:disabled {
+            background: #f7f7fa;
+            cursor: not-allowed;
+        }
+
+        .auth-field-hint {
+            font-size: 11px;
+            color: #9292a5;
+        }
+
+        .auth-submit {
+            height: 46px;
+            border: none;
+            border-radius: 9px;
+            background: #6955d9;
+            color: #ffffff;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 6px;
+            transition: background 0.2s;
+        }
+
+        .auth-submit:hover:not(:disabled) {
+            background: #5542c1;
+        }
+
+        .auth-submit:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        /* Сообщения */
+
+        .auth-message {
+            display: none;
+            padding: 11px 14px;
+            border-radius: 9px;
+            font-size: 13px;
+            line-height: 1.4;
+        }
+
+        .auth-message.visible {
+            display: block;
+        }
+
+        .auth-message.error {
+            background: #fdebed;
+            color: #c34d5a;
+        }
+
+        .auth-message.success {
+            background: #e8f7ef;
+            color: #27945b;
+        }
+
+        .auth-footer {
+            text-align: center;
+            color: #a0a0af;
+            font-size: 11px;
+            margin-top: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="auth-container">
+
+        <div class="auth-card">
+
+            <div class="auth-logo">
+                <span class="auth-logo-icon">AI</span>
+                <span>AI-Chat</span>
+            </div>
+            <div class="auth-caption">HR Communication Platform</div>
+
+            <div class="auth-tabs" role="tablist">
+                <button
+                    type="button"
+                    class="auth-tab active"
+                    data-tab="login"
+                    role="tab"
+                >Вход</button>
+                <button
+                    type="button"
+                    class="auth-tab"
+                    data-tab="register"
+                    role="tab"
+                >Регистрация</button>
+            </div>
+
+            <div id="authMessage" class="auth-message"></div>
+
+            <!-- ФОРМА ВХОДА -->
+
+            <form id="loginForm" class="auth-form active" autocomplete="on">
+
+                <div class="auth-field">
+                    <label for="loginUsername">Логин</label>
+                    <input
+                        type="text"
+                        id="loginUsername"
+                        name="username"
+                        autocomplete="username"
+                        placeholder="Введите логин"
+                        required
+                    >
+                </div>
+
+                <div class="auth-field">
+                    <label for="loginPassword">Пароль</label>
+                    <input
+                        type="password"
+                        id="loginPassword"
+                        name="password"
+                        autocomplete="current-password"
+                        placeholder="Введите пароль"
+                        required
+                    >
+                </div>
+
+                <button type="submit" class="auth-submit" id="loginSubmit">
+                    Войти
+                </button>
+
+            </form>
+
+            <!-- ФОРМА РЕГИСТРАЦИИ -->
+
+            <form id="registerForm" class="auth-form" autocomplete="off">
+
+                <div class="auth-field">
+                    <label for="registerUsername">Логин</label>
+                    <input
+                        type="text"
+                        id="registerUsername"
+                        name="username"
+                        autocomplete="username"
+                        placeholder="Придумайте логин"
+                        required
+                    >
+                    <span class="auth-field-hint">
+                        Минимум 3 символа. Логин должен быть уникальным.
+                    </span>
+                </div>
+
+                <div class="auth-field">
+                    <label for="registerPassword">Пароль</label>
+                    <input
+                        type="password"
+                        id="registerPassword"
+                        name="password"
+                        autocomplete="new-password"
+                        placeholder="Придумайте пароль"
+                        required
+                    >
+                    <span class="auth-field-hint">
+                        Минимум 6 символов.
+                    </span>
+                </div>
+
+                <div class="auth-field">
+                    <label for="registerPassword2">Повторите пароль</label>
+                    <input
+                        type="password"
+                        id="registerPassword2"
+                        name="password2"
+                        autocomplete="new-password"
+                        placeholder="Повторите пароль"
+                        required
+                    >
+                </div>
+
+                <button type="submit" class="auth-submit" id="registerSubmit">
+                    Зарегистрироваться
+                </button>
+
+            </form>
+
+        </div>
+
+        <div class="auth-footer">
+            AI-Chat · HR Communication Platform
+        </div>
+
+    </div>
+
+    <script>
+        "use strict";
+
+        // ========================================
+        // НАСТРОЙКИ API
+        // ========================================
+
+        const API_REGISTER = "/api/auth/register";
+        const API_LOGIN = "/api/auth/login";
+        const REDIRECT_URL = "/";
+
+        // ========================================
+        // ЭЛЕМЕНТЫ
+        // ========================================
+
+        const tabs = document.querySelectorAll(".auth-tab");
+        const loginForm = document.getElementById("loginForm");
+        const registerForm = document.getElementById("registerForm");
+        const authMessage = document.getElementById("authMessage");
+
+        const loginSubmit = document.getElementById("loginSubmit");
+        const registerSubmit = document.getElementById("registerSubmit");
+
+        // ========================================
+        // ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК
+        // ========================================
+
+        function switchTab(name) {
+            tabs.forEach(tab => {
+                tab.classList.toggle("active", tab.dataset.tab === name);
+            });
+
+            loginForm.classList.toggle("active", name === "login");
+            registerForm.classList.toggle("active", name === "register");
+
+            hideMessage();
+
+            // Мягкий сброс полей при переключении
+            if (name === "login") {
+                registerForm.reset();
+            } else {
+                loginForm.reset();
+            }
+        }
+
+        tabs.forEach(tab => {
+            tab.addEventListener("click", () => {
+                switchTab(tab.dataset.tab);
+            });
+        });
+
+        // ========================================
+        // СООБЩЕНИЯ
+        // ========================================
+
+        function showMessage(text, type = "error") {
+            authMessage.textContent = text;
+            authMessage.className = `auth-message visible ${type}`;
+        }
+
+        function hideMessage() {
+            authMessage.className = "auth-message";
+            authMessage.textContent = "";
+        }
+
+        // ========================================
+        // ВАЛИДАЦИЯ
+        // ========================================
+
+        function validateUsername(value) {
+            if (value.length < 3) {
+                return "Логин должен быть не короче 3 символов.";
+            }
+            if (value.length > 50) {
+                return "Логин слишком длинный (максимум 50 символов).";
+            }
+            if (!/^[a-zA-Z0-9_.\-]+$/.test(value)) {
+                return "Логин может содержать только буквы, цифры, _ . -";
+            }
+            return null;
+        }
+
+        function validatePassword(value) {
+            if (value.length < 6) {
+                return "Пароль должен быть не короче 6 символов.";
+            }
+            return null;
+        }
+
+        // ========================================
+        // ВХОД
+        // ========================================
+
+        loginForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            hideMessage();
+
+            const username = document
+                .getElementById("loginUsername")
+                .value
+                .trim();
+            const password =
+                document.getElementById("loginPassword").value;
+
+            if (!username || !password) {
+                showMessage("Заполните логин и пароль.");
+                return;
+            }
+
+            loginSubmit.disabled = true;
+            loginSubmit.textContent = "Вход...";
+
+            try {
+                const response = await fetch(API_LOGIN, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username, password })
+                });
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.detail ||
+                        data.message ||
+                        "Неверный логин или пароль."
+                    );
+                }
+
+                // Токен может прийти в разных форматах — поддерживаем оба
+                const token = data.token || data.access_token || null;
+
+                if (token) {
+                    localStorage.setItem("auth_token", token);
+                }
+
+                if (data.user) {
+                    localStorage.setItem(
+                        "auth_user",
+                        JSON.stringify(data.user)
+                    );
+                }
+
+                showMessage("Успешный вход. Перенаправление...", "success");
+
+                // Небольшая задержка, чтобы пользователь увидел успех
+                setTimeout(() => {
+                    window.location.href = REDIRECT_URL;
+                }, 400);
+
+            } catch (error) {
+                console.error("Ошибка входа:", error);
+                showMessage(
+                    error.message || "Не удалось выполнить вход."
+                );
+                loginSubmit.disabled = false;
+                loginSubmit.textContent = "Войти";
+            }
+        });
+
+        // ========================================
+        // РЕГИСТРАЦИЯ
+        // ========================================
+
+        registerForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            hideMessage();
+
+            const username = document
+                .getElementById("registerUsername")
+                .value
+                .trim();
+            const password =
+                document.getElementById("registerPassword").value;
+            const password2 =
+                document.getElementById("registerPassword2").value;
+
+            // Валидация на клиенте
+            const usernameError = validateUsername(username);
+            if (usernameError) {
+                showMessage(usernameError);
+                return;
+            }
+
+            const passwordError = validatePassword(password);
+            if (passwordError) {
+                showMessage(passwordError);
+                return;
+            }
+
+            if (password !== password2) {
+                showMessage("Пароли не совпадают.");
+                return;
+            }
+
+            registerSubmit.disabled = true;
+            registerSubmit.textContent = "Регистрация...";
+
+            try {
+                const response = await fetch(API_REGISTER, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ username, password })
+                });
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    // Сервер может вернуть 400/409 при занятом логине
+                    throw new Error(
+                        data.detail ||
+                        data.message ||
+                        "Не удалось зарегистрироваться."
+                    );
+                }
+
+                showMessage(
+                    "Аккаунт создан. Теперь войдите.",
+                    "success"
+                );
+
+                // Переносим логин в форму входа
+                document.getElementById("loginUsername").value = username;
+                document.getElementById("loginPassword").value = "";
+
+                setTimeout(() => {
+                    switchTab("login");
+                    document
+                        .getElementById("loginPassword")
+                        .focus();
+                }, 700);
+
+            } catch (error) {
+                console.error("Ошибка регистрации:", error);
+                showMessage(
+                    error.message || "Не удалось выполнить регистрацию."
+                );
+            } finally {
+                registerSubmit.disabled = false;
+                registerSubmit.textContent = "Зарегистрироваться";
+            }
+        });
+
+        // ========================================
+        // АВТО-ПЕРЕХОД, ЕСЛИ УЖЕ ВОШЛИ
+        // ========================================
+
+        (function autoRedirectIfLoggedIn() {
+            const token = localStorage.getItem("auth_token");
+            if (token) {
+                // Уже есть токен — сразу отправляем в приложение.
+                // При желании можно проверить токен на бэке.
+                window.location.href = REDIRECT_URL;
+            }
+        })();
+
+        // ========================================
+        // ФОКУС НА ПЕРВОЕ ПОЛЕ
+        // ========================================
+
+        document.getElementById("loginUsername").focus();
+    </script>
+
+</body>
+</html>

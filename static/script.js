@@ -1545,6 +1545,16 @@ vacancySearch.addEventListener("input", searchVacancies);
 // ========================================
 
 async function initApp() {
+    (function requireAuth() {
+    const token = localStorage.getItem("auth_token");
+    if (!token) {
+        window.location.href = "/login";
+        return;
+    }
+    // Опционально: можно передавать токен в fetch-запросах:
+    // window.__authHeaders = { Authorization: `Bearer ${token}` };
+})();
+
     showScreen(vacanciesScreen);
     await Promise.all([
         loadVacancies(),
