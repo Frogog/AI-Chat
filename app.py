@@ -2,6 +2,8 @@
 
 import os
 
+import logging
+
 from adapters.vk import VKAdapter
 from adapters.telegram import TelegramAdapter
 
@@ -18,7 +20,7 @@ from fastapi import (
     HTTPException,
     Request,
     WebSocket,
-    WebSocketDisconnect,
+    WebSocketDisconnect, logger, Depends,
 )
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -27,11 +29,25 @@ from llama_cpp import Llama
 
 from contextlib import asynccontextmanager
 
+from api.routes.currentUser import CurrentUser, get_current_user
 from core.bus import Bus
 from core.dispatcher import Dispatcher
 from core.ws_manager import WSManager
 import asyncio
 from dotenv import load_dotenv
+
+from database.repositories import (MessageRepository,
+                                   CandidateChannelRepository,
+                                   CandidateRepository,
+                                   VacancyRepository,
+                                   CandidateStatusRepository,
+                                   VacancyCandidateRepository,
+                                    VacancyStatusRepository
+                                   )
+from database.models import (Candidate,
+                             Message,
+                            CandidateChannel
+                             )
 
 load_dotenv()
 
@@ -99,6 +115,56 @@ CHANNELS = {"telegram", "whatsapp", "email", "vk"}
 # Защита операций чтения и записи JSON от одновременного доступа.
 DATA_LOCK = threading.RLock()
 
+
+# ================
+# Сериализация
+# ================
+
+def serialize_message(message: Message) -> dict:
+    return {
+        "id": message.id,
+        "candidate_id": message.candidate_id,
+        "sender": message.sender,
+        "channel": message.channel,
+        "chat_id": message.chat_id,
+        "user_id": message.user_id,
+        "user_name": message.user_name,
+        "external_id": message.external_id,
+        "content": message.content,
+        "sent_at": (
+            message.sent_at.isoformat().replace("+00:00", "Z")
+            if message.sent_at is not None
+            else None
+        ),
+        "hr_user_id": message.hr_user_id,
+    }
+
+
+def serialize_candidate(candidate: Candidate) -> dict:
+    return {
+        "id": candidate.id,
+        "name": candidate.name,
+        "status_id": candidate.status_id,
+        "applied_at": (
+            candidate.applied_at.isoformat().replace("+00:00", "Z")
+            if candidate.applied_at is not None
+            else None
+        ),
+        "last_message_at": (
+            candidate.last_message_at.isoformat().replace("+00:00", "Z")
+            if candidate.last_message_at is not None
+            else None
+        ),
+        "hr_user_id": candidate.hr_user_id,
+    }
+
+def serialize_candidate_channel(link: CandidateChannel) -> dict:
+    return {
+        "id": link.id,
+        "candidate_id": link.candidate_id,
+        "channel": link.channel,
+        "chat_id": link.chat_id,
+    }
 
 # ============================================================
 # 2. РАБОТА С JSON
@@ -626,17 +692,14 @@ app.mount(
 async def login_page():
     return FileResponse(str(STATIC_DIR / "login.html"))
 
+
+
 @app.websocket("/ws/candidates/{candidate_id}")
 async def candidate_websocket(
     websocket: WebSocket,
     candidate_id: int,
 ):
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
+    candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
         await websocket.close(code=1008)
@@ -656,6 +719,36 @@ async def candidate_websocket(
     finally:
         await ws_manager.disconnect(candidate_id, websocket)
 
+# @app.websocket("/ws/candidates/{candidate_id}")
+# async def candidate_websocket(
+#     websocket: WebSocket,
+#     candidate_id: int,
+# ):
+#     candidates = read_collection(
+#         CANDIDATES_FILE,
+#         "candidates",
+#     )
+#
+#     candidate = find_candidate(candidates, candidate_id)
+#
+#     if candidate is None:
+#         await websocket.close(code=1008)
+#         return
+#
+#     await ws_manager.connect(candidate_id, websocket)
+#
+#     try:
+#         while True:
+#             # Поддерживаем соединение открытым.
+#             # Клиент может отправлять служебные сообщения.
+#             await websocket.receive_text()
+#
+#     except WebSocketDisconnect:
+#         pass
+#
+#     finally:
+#         await ws_manager.disconnect(candidate_id, websocket)
+
 @app.get("/")
 async def index():
     return FileResponse(STATIC_DIR / "index.html")
@@ -669,23 +762,19 @@ async def index():
 # 8. ВХОДЯЩИЕ ОБРАЩЕНИЯ
 # ============================================================
 
-def get_inbox_groups():
+logger = logging.getLogger("uvicorn.error")
+
+
+async def get_inbox_groups():
     """Возвращает непривязанные обращения, сгруппированные по диалогам."""
 
-    messages = read_collection(
-        MESSAGES_FILE,
-        "messages",
-    )
+    messages = await MessageRepository.get_incoming()
 
     groups = {}
 
     for message in messages:
-        # Берём только сообщения без привязанного кандидата.
-        if message.get("candidate_id") is not None:
-            continue
-
-        channel = message.get("channel")
-        chat_id = message.get("chat_id")
+        channel = message.channel
+        chat_id = message.chat_id
 
         if not channel or not chat_id:
             continue
@@ -696,24 +785,44 @@ def get_inbox_groups():
             groups[key] = {
                 "channel": channel,
                 "chat_id": str(chat_id),
-                "user_id": message.get("user_id"),
-                "user_name": message.get("user_name"),
+                "user_id": message.user_id,
+                "user_name": message.user_name,
                 "messages": [],
             }
 
         group = groups[key]
-        group["messages"].append(message)
 
-        # Сохраняем имя и ID, если они появились в одном из сообщений.
-        if message.get("user_id"):
-            group["user_id"] = message["user_id"]
+        # Сериализуем ORM-объект в dict для API
+        group["messages"].append({
+            "id": message.id,
+            "candidate_id": message.candidate_id,
+            "sender": message.sender,
+            "channel": message.channel,
+            "chat_id": message.chat_id,
+            "user_id": message.user_id,
+            "user_name": message.user_name,
+            "external_id": message.external_id,
+            "content": message.content,
+            "sent_at": (
+                message.sent_at.isoformat().replace("+00:00", "Z")
+                if message.sent_at is not None
+                else None
+            ),
+        })
 
-        if message.get("user_name"):
-            group["user_name"] = message["user_name"]
+        # Сохраняем имя и ID, если они появились в одном из сообщений
+        if message.user_id:
+            group["user_id"] = message.user_id
+
+        if message.user_name:
+            group["user_name"] = message.user_name
 
     result = []
 
     for group in groups.values():
+        # get_incoming() уже отдаёт сообщения в порядке sent_at,
+        # но сортируем явно — на случай, если порядок групп собран
+        # из разных источников.
         group["messages"].sort(
             key=lambda item: item.get("sent_at") or ""
         )
@@ -734,6 +843,7 @@ def get_inbox_groups():
             "messages": group["messages"],
         })
 
+
     result.sort(
         key=lambda item: item["last_message_at"] or "",
         reverse=True,
@@ -746,7 +856,7 @@ def get_inbox_groups():
 async def get_inbox():
     """Возвращает список непривязанных обращений."""
 
-    inbox = get_inbox_groups()
+    inbox = await get_inbox_groups()
 
     return {
         "inbox": inbox,
@@ -758,7 +868,7 @@ async def get_inbox():
 async def get_inbox_count():
     """Возвращает количество уникальных непривязанных обращений."""
 
-    inbox = get_inbox_groups()
+    inbox = await get_inbox_groups()
 
     return {
         "count": len(inbox),
@@ -778,76 +888,48 @@ async def link_inbox_to_candidate(body: InboxLinkCreate):
             detail="ID диалога не может быть пустым",
         )
 
-    with DATA_LOCK:
-        candidates = read_collection(
-            CANDIDATES_FILE,
-            "candidates",
+    # 1. Кандидат существует?
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
         )
 
-        candidate = find_candidate(candidates, candidate_id)
-
-        if candidate is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Кандидат не найден",
-            )
-
-        messages = read_collection(
-            MESSAGES_FILE,
-            "messages",
+    # 2. Сообщения диалога существуют?
+    dialog_messages = await MessageRepository.get_by_dialog(
+        channel,
+        chat_id,
+    )
+    if not dialog_messages:
+        raise HTTPException(
+            status_code=404,
+            detail="Входящее обращение не найдено",
         )
 
-        links = read_collection(
-            CHANNEL_LINKS_FILE,
-            "links",
+    # 3. Диалог не привязан к другому кандидату?
+    existing_link = await CandidateChannelRepository.get_by_external_id(
+        channel,
+        chat_id,
+    )
+    if (
+        existing_link is not None
+        and existing_link.candidate_id != candidate_id
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Этот диалог уже привязан к другому кандидату",
         )
 
-        # Находим сообщения выбранного диалога.
-        dialog_messages = [
-            message
-            for message in messages
-            if message.get("channel") == channel
-            and str(message.get("chat_id")) == chat_id
-        ]
-
-        if not dialog_messages:
-            raise HTTPException(
-                status_code=404,
-                detail="Входящее обращение не найдено",
-            )
-
-        # Проверяем, не привязан ли диалог к другому кандидату.
-        existing_link = next(
-            (
-                link for link in links
-                if link.get("channel") == channel
-                and str(link.get("chat_id")) == chat_id
-            ),
-            None,
+    # 4. У кандидата нет другого аккаунта в этом же канале?
+    candidate_channels = (
+        await CandidateChannelRepository.get_by_candidate_and_channel(
+            candidate_id,
+            channel,
         )
-
-        if (
-            existing_link is not None
-            and existing_link.get("candidate_id") != candidate_id
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Этот диалог уже привязан к другому кандидату",
-            )
-
-        # Проверяем, нет ли у кандидата другого аккаунта
-        # в этом же канале.
-        candidate_channel_link = next(
-            (
-                link for link in links
-                if link.get("candidate_id") == candidate_id
-                and link.get("channel") == channel
-                and str(link.get("chat_id")) != chat_id
-            ),
-            None,
-        )
-
-        if candidate_channel_link is not None:
+    )
+    for link in candidate_channels:
+        if link.chat_id != chat_id:
             raise HTTPException(
                 status_code=409,
                 detail=(
@@ -856,57 +938,43 @@ async def link_inbox_to_candidate(body: InboxLinkCreate):
                 ),
             )
 
-        # Проверяем, что сообщения не принадлежат другому кандидату.
-        for message in dialog_messages:
-            message_candidate_id = message.get("candidate_id")
+    # 5. Сообщения диалога не принадлежат другому кандидату?
+    for message in dialog_messages:
+        if (
+            message.candidate_id is not None
+            and message.candidate_id != candidate_id
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Сообщения этого диалога уже принадлежат "
+                    "другому кандидату"
+                ),
+            )
 
-            if (
-                message_candidate_id is not None
-                and message_candidate_id != candidate_id
-            ):
-                raise HTTPException(
-                    status_code=409,
-                    detail="Сообщения этого диалога уже принадлежат другому кандидату",
-                )
-
-        # Создаём привязку, если её ещё нет.
-        if existing_link is None:
-            links.append({
-                "channel": channel,
-                "chat_id": chat_id,
-                "candidate_id": candidate_id,
-            })
-
-        # Привязываем всю историю диалога.
-        for message in dialog_messages:
-            message["candidate_id"] = candidate_id
-
-        # Обновляем дату последнего сообщения кандидата.
-        last_message = max(
-            dialog_messages,
-            key=lambda item: item.get("sent_at") or "",
+    # 6. Создаём привязку, если её ещё нет.
+    if existing_link is None:
+        await CandidateChannelRepository.add(
+            candidate_id=candidate_id,
+            channel=channel,
+            chat_id=chat_id,
         )
 
-        candidate["last_message_at"] = last_message.get("sent_at")
+    # 7. Привязываем всю историю диалога.
+    await MessageRepository.assign_dialog_to_candidate(
+        channel,
+        chat_id,
+        candidate_id,
+    )
 
-        # Сохраняем изменения.
-        write_collection(
-            CHANNEL_LINKS_FILE,
-            "links",
-            links,
-        )
-
-        write_collection(
-            MESSAGES_FILE,
-            "messages",
-            messages,
-        )
-
-        write_collection(
-            CANDIDATES_FILE,
-            "candidates",
-            candidates,
-        )
+    # 8. Обновляем дату последнего сообщения кандидата.
+    #    dialog_messages уже отсортирован по sent_at (asc),
+    #    поэтому последний элемент — самый свежий.
+    last_message = dialog_messages[-1]
+    await CandidateRepository.update(
+        candidate_id,
+        {"last_message_at": last_message.sent_at},
+    )
 
     return {
         "status": "linked",
@@ -916,7 +984,11 @@ async def link_inbox_to_candidate(body: InboxLinkCreate):
     }
 
 @app.post("/api/inbox/create-candidate")
-async def create_candidate_from_inbox(body: InboxCandidateCreate):
+async def create_candidate_from_inbox(
+        body: InboxCandidateCreate,
+        user: CurrentUser = Depends(get_current_user),
+
+):
     name = body.name.strip()
 
     if not name:
@@ -925,142 +997,97 @@ async def create_candidate_from_inbox(body: InboxCandidateCreate):
             detail="Имя кандидата не может быть пустым",
         )
 
-    with DATA_LOCK:
-        # Проверяем вакансию
-        vacancies = read_collection(VACANCIES_FILE, "vacancies")
-
-        vacancy = next(
-            (
-                item for item in vacancies
-                if item["id"] == body.vacancy_id
-            ),
-            None,
+    # 1. Проверяем вакансию
+    vacancy = await VacancyRepository.get_by_id(body.vacancy_id)
+    if vacancy is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Вакансия не найдена",
         )
 
-        if vacancy is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Вакансия не найдена",
-            )
-
-        # Проверяем входящий диалог
-        messages = read_collection(
-            MESSAGES_FILE,
-            "messages",
+    # 2. Проверяем входящий диалог
+    dialog_messages = await MessageRepository.get_by_dialog(
+        body.channel,
+        body.chat_id,
+    )
+    if not dialog_messages:
+        raise HTTPException(
+            status_code=404,
+            detail="Входящее обращение не найдено",
         )
 
-        dialog_messages = [
-            message for message in messages
-            if (
-                message.get("channel") == body.channel
-                and message.get("chat_id") == body.chat_id
-            )
-        ]
-
-        if not dialog_messages:
-            raise HTTPException(
-                status_code=404,
-                detail="Входящее обращение не найдено",
-            )
-
-        if any(message.get("candidate_id") is not None for message in dialog_messages):
-            raise HTTPException(
-                status_code=409,
-                detail="Это обращение уже привязано к кандидату",
-            )
-
-        # Создаём кандидата
-        candidates = read_collection(
-            CANDIDATES_FILE,
-            "candidates",
+    if any(m.candidate_id is not None for m in dialog_messages):
+        raise HTTPException(
+            status_code=409,
+            detail="Это обращение уже привязано к кандидату",
         )
 
-        candidate_id = max(
-            (candidate["id"] for candidate in candidates),
-            default=0,
-        ) + 1
-
-        now = datetime.now(timezone.utc)
-
-        candidate = {
-            "id": candidate_id,
-            "vacancy_id": body.vacancy_id,
-            "name": name,
-            "status": "not_viewed",
-            "applied_at": now.date().isoformat(),
-            "last_message_at": max(
-                (
-                    message.get("sent_at")
-                    for message in dialog_messages
-                    if message.get("sent_at")
-                ),
-                default=now.isoformat(),
-            ),
-        }
-
-        candidates.append(candidate)
-
-        # Привязываем историю сообщений
-        for message in dialog_messages:
-            message["candidate_id"] = candidate_id
-
-        # Создаём связь с каналом
-        links = read_collection(
-            CHANNEL_LINKS_FILE,
-            "links",
+    # 3. Проверяем, что диалог ещё не привязан через CandidateChannel
+    existing_link = await CandidateChannelRepository.get_by_external_id(
+        body.channel,
+        body.chat_id,
+    )
+    if existing_link is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Этот диалог уже привязан к кандидату",
         )
 
-        existing_link = next(
-            (
-                link for link in links
-                if link.get("channel") == body.channel
-                   and link.get("chat_id") == body.chat_id
-            ),
-            None,
+    # 4. Получаем статус "not_viewed"
+    status = await CandidateStatusRepository.get_by_id(1)
+    if status is None:
+        raise HTTPException(
+            status_code=500,
+            detail="Статус кандидата 'в работе' не найден",
         )
 
-        if existing_link is not None:
-            raise HTTPException(
-                status_code=409,
-                detail="Этот диалог уже привязан к кандидату",
-            )
+    # 5. Вычисляем last_message_at
+    #    dialog_messages уже упорядочен по sent_at (asc),
+    #    поэтому последний элемент — самый свежий.
+    timestamps = [
+        m.sent_at for m in dialog_messages
+        if m.sent_at is not None
+    ]
+    if timestamps:
+        last_message_at = timestamps[-1]
+    else:
+        last_message_at = datetime.now(timezone.utc)
 
-        links.append({
-            "candidate_id": candidate_id,
-            "channel": body.channel,
-            "chat_id": body.chat_id,
-        })
+    # 6. Создаём кандидата
+    candidate = await CandidateRepository.create({
+        "name": name,
+        "status_id": status.id,
+        "applied_at": datetime.now(timezone.utc),
+        "last_message_at": last_message_at,
+        "hr_user_id": user.id
+    })
 
-        # Сохраняем изменения
-        write_collection(
-            CANDIDATES_FILE,
-            "candidates",
-            candidates,
-        )
+    # 7. Привязываем вакансию через VacancyCandidate
+    await VacancyCandidateRepository.add(
+        vacancy_id=body.vacancy_id,
+        candidate_id=candidate.id,
+    )
 
-        write_collection(
-            MESSAGES_FILE,
-            "messages",
-            messages,
-        )
+    # 8. Привязываем историю сообщений
+    await MessageRepository.assign_dialog_to_candidate(
+        body.channel,
+        body.chat_id,
+        candidate.id,
+    )
 
-        write_collection(
-            CHANNEL_LINKS_FILE,
-            "links",
-            links,
-        )
+    # 9. Создаём связь с каналом
+    await CandidateChannelRepository.add(
+        candidate_id=candidate.id,
+        channel=body.channel,
+        chat_id=body.chat_id,
+    )
 
     return {
         "status": "created",
-        "candidate_id": candidate_id,
+        "candidate_id": candidate.id,
         "vacancy_id": body.vacancy_id,
         "name": name,
     }
-
-# ============================================================
-# 8. КАНДИДАТЫ
-# ============================================================
-
 
 # ============================================================
 # 9. СООБЩЕНИЯ КАНДИДАТА
@@ -1068,12 +1095,7 @@ async def create_candidate_from_inbox(body: InboxCandidateCreate):
 
 @app.get("/api/candidates/{candidate_id}/messages")
 async def get_candidate_messages(candidate_id: int):
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
+    candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
         raise HTTPException(
@@ -1081,32 +1103,17 @@ async def get_candidate_messages(candidate_id: int):
             detail="Кандидат не найден",
         )
 
-    messages = read_collection(
-        MESSAGES_FILE,
-        "messages",
-    )
-
-    result = [
-        message
-        for message in messages
-        if message["candidate_id"] == candidate_id
-    ]
-
-    result.sort(key=lambda message: message["sent_at"])
+    messages = await MessageRepository.get_by_candidate(candidate_id)
 
     return {
-        "candidate": candidate,
-        "messages": result,
+        "candidate": serialize_candidate(candidate),
+        "messages": [serialize_message(m) for m in messages],
     }
+
 
 @app.get("/api/candidates/{candidate_id}/channels")
 async def get_candidate_channels(candidate_id: int):
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
+    candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
         raise HTTPException(
@@ -1114,12 +1121,15 @@ async def get_candidate_channels(candidate_id: int):
             detail="Кандидат не найден",
         )
 
-    links = get_candidate_channel_links(candidate_id)
-
+    links = await CandidateChannelRepository.get_by_candidate(
+        candidate_id
+    )
 
     return {
-        "candidate": candidate,
-        "channels": links,
+        "candidate": serialize_candidate(candidate),
+        "channels": [
+            serialize_candidate_channel(link) for link in links
+        ],
     }
 
 
@@ -1131,6 +1141,7 @@ async def get_candidate_channels(candidate_id: int):
 async def create_candidate_message(
     candidate_id: int,
     body: MessageCreate,
+    user: CurrentUser = Depends(get_current_user),
 ):
     content = body.content.strip()
 
@@ -1141,13 +1152,7 @@ async def create_candidate_message(
         )
 
     # Проверяем кандидата.
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
-
+    candidate = await CandidateRepository.get_by_id(candidate_id)
     if candidate is None:
         raise HTTPException(
             status_code=404,
@@ -1158,13 +1163,12 @@ async def create_candidate_message(
 
     # Для VK находим привязанный диалог кандидата.
     if body.channel == "vk":
-        links = get_candidate_channel_links(candidate_id)
+        links = await CandidateChannelRepository.get_by_candidate(
+            candidate_id
+        )
 
         vk_link = next(
-            (
-                link for link in links
-                if link["channel"] == "vk"
-            ),
+            (link for link in links if link.channel == "vk"),
             None,
         )
 
@@ -1174,7 +1178,7 @@ async def create_candidate_message(
                 detail="У кандидата нет привязанного VK-диалога",
             )
 
-        chat_id = vk_link["chat_id"]
+        chat_id = vk_link.chat_id
 
         if vk_adapter is None:
             raise HTTPException(
@@ -1182,29 +1186,26 @@ async def create_candidate_message(
                 detail="VK-адаптер не запущен",
             )
 
-        # Отправляем сообщение через VK.
         try:
             await vk_adapter.send(
                 chat_id=chat_id,
                 text=content,
             )
-
         except Exception as error:
             print(f"[ERROR] Ошибка отправки VK: {error}")
-
             raise HTTPException(
                 status_code=502,
                 detail="Не удалось отправить сообщение через VK",
             )
+
     # Для Telegram находим привязанный диалог кандидата.
     if body.channel == "telegram":
-        links = get_candidate_channel_links(candidate_id)
+        links = await CandidateChannelRepository.get_by_candidate(
+            candidate_id
+        )
 
         telegram_link = next(
-            (
-                link for link in links
-                if link["channel"] == "telegram"
-            ),
+            (link for link in links if link.channel == "telegram"),
             None,
         )
 
@@ -1214,7 +1215,7 @@ async def create_candidate_message(
                 detail="У кандидата нет привязанного Telegram-диалога",
             )
 
-        chat_id = telegram_link["chat_id"]
+        chat_id = telegram_link.chat_id
 
         if telegram_adapter is None:
             raise HTTPException(
@@ -1222,83 +1223,42 @@ async def create_candidate_message(
                 detail="Telegram-адаптер не запущен",
             )
 
-        # Отправляем сообщение через Telegram.
         try:
             await telegram_adapter.send(
                 chat_id=chat_id,
                 text=content,
             )
-
         except Exception as error:
             print(f"[ERROR] Ошибка отправки Telegram: {error}")
-
             raise HTTPException(
                 status_code=502,
                 detail="Не удалось отправить сообщение через Telegram",
             )
+
     # Сохраняем сообщение только после успешной отправки.
-    with DATA_LOCK:
-        candidates = read_collection(
-            CANDIDATES_FILE,
-            "candidates",
-        )
+    timestamp = datetime.now(timezone.utc)
 
-        candidate = find_candidate(candidates, candidate_id)
+    new_message = await MessageRepository.create({
+        "candidate_id": candidate_id,
+        "sender": "hr",
+        "channel": body.channel,
+        "chat_id": chat_id,
+        "external_id": body.external_id,
+        "content": content,
+        "sent_at": timestamp,
+        "hr_user_id": user.id,
+    })
 
-        if candidate is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Кандидат не найден",
-            )
-
-        messages = read_collection(
-            MESSAGES_FILE,
-            "messages",
-        )
-
-        new_id = max(
-            (
-                message["id"]
-                for message in messages
-                if isinstance(message.get("id"), int)
-            ),
-            default=0,
-        ) + 1
-
-        timestamp = get_current_timestamp()
-
-        new_message = {
-            "id": new_id,
-            "candidate_id": candidate_id,
-            "sender": "hr",
-            "channel": body.channel,
-            "chat_id": chat_id,
-            "external_id": body.external_id,
-            "content": content,
-            "sent_at": timestamp,
-        }
-
-        messages.append(new_message)
-
-        candidate["last_message_at"] = timestamp
-
-        write_collection(
-            CANDIDATES_FILE,
-            "candidates",
-            candidates,
-        )
-
-        write_collection(
-            MESSAGES_FILE,
-            "messages",
-            messages,
-        )
+    # Обновляем last_message_at у кандидата.
+    await CandidateRepository.update(
+        candidate_id,
+        {"last_message_at": timestamp},
+    )
 
     return {
         "status": "sent",
-        "message": new_message,
+        "message": serialize_message(new_message),
     }
-
 
 
 # ============================================================
@@ -1310,35 +1270,33 @@ async def update_candidate_status(
     candidate_id: int,
     body: CandidateStatusUpdate,
 ):
-    with DATA_LOCK:
-        candidates = read_collection(
-            CANDIDATES_FILE,
-            "candidates",
+    # 1. Проверяем кандидата
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
         )
 
-        candidate = find_candidate(
-            candidates,
-            candidate_id,
+    # 2. Находим статус по имени (если body.status — строка)
+    status = await CandidateStatusRepository.get_by_id(body.status)
+    if status is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Статус '{body.status}' не найден",
         )
 
-        if candidate is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Кандидат не найден",
-            )
-
-        candidate["status"] = body.status
-
-        write_collection(
-            CANDIDATES_FILE,
-            "candidates",
-            candidates,
-        )
+    # 3. Обновляем
+    updated = await CandidateRepository.update(
+        candidate_id,
+        {"status_id": status.id},
+    )
 
     return {
         "status": "updated",
-        "candidate": candidate,
+        "candidate": serialize_candidate(updated),
     }
+
 
 # ============================================================
 # 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
@@ -1347,12 +1305,7 @@ async def update_candidate_status(
 @app.post("/api/candidates/{candidate_id}/generate-reply")
 async def generate_candidate_reply(candidate_id: int):
 
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
+    candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
         raise HTTPException(
@@ -1360,32 +1313,18 @@ async def generate_candidate_reply(candidate_id: int):
             detail="Кандидат не найден",
         )
 
-    vacancies = read_collection(
-        VACANCIES_FILE,
-        "vacancies",
+    # Вакансия теперь через VacancyCandidate (в Candidate нет vacancy_id)
+    vacancy = None
+    relations = await VacancyCandidateRepository.get_by_candidate(
+        candidate_id
     )
+    if relations:
+        vacancy = await VacancyRepository.get_by_id(
+            relations[0].vacancy_id
+        )
 
-    vacancy = next(
-        (
-            item
-            for item in vacancies
-            if item["id"] == candidate["vacancy_id"]
-        ),
-        None,
-    )
-
-    messages = read_collection(
-        MESSAGES_FILE,
-        "messages",
-    )
-
-    history = [
-        message
-        for message in messages
-        if message["candidate_id"] == candidate_id
-    ]
-
-    history.sort(key=lambda message: message["sent_at"])
+    # История переписки: get_by_candidate уже сортирует по sent_at
+    history = await MessageRepository.get_by_candidate(candidate_id)
 
     if not history:
         raise HTTPException(
@@ -1393,7 +1332,7 @@ async def generate_candidate_reply(candidate_id: int):
             detail="История переписки пуста",
         )
 
-    if history[-1]["sender"] != "candidate":
+    if history[-1].sender != "candidate":
         return {
             "status": "skipped",
             "reason": "Последнее сообщение отправлено HR",
@@ -1406,59 +1345,66 @@ async def generate_candidate_reply(candidate_id: int):
     for message in history[-MAX_HISTORY:]:
         role = (
             "assistant"
-            if message["sender"] == "hr"
+            if message.sender == "hr"
             else "user"
         )
 
         chat_history.append(
             f"{'HR' if role == 'assistant' else 'Кандидат'}: "
-            f"{message['content']}"
+            f"{message.content}"
         )
 
     vacancy_context = ""
 
     if vacancy:
-        vacancy_status = vacancy.get("status")
+        # Статус вакансии в модели — FK на vacancy_statuses.
+        # Подтягиваем имя через репозиторий статусов (метод get_by_id
+        # нужно добавить в VacancyStatusRepository, см. ниже).
+        vacancy_status = await VacancyStatusRepository.get_by_id(
+            vacancy.status_id
+        )
+        vacancy_status_name = (
+            vacancy_status.name if vacancy_status is not None else None
+        )
 
         status_description = {
-            "active": "ОТКРЫТА",
-            "closed": "ЗАКРЫТА",
-        }.get(vacancy_status, "НЕИЗВЕСТЕН")
+            "Активна": "ОТКРЫТА",
+            "Закрыта": "ЗАКРЫТА",
+        }.get(vacancy_status_name, "НЕИЗВЕСТЕН")
 
-        description = vacancy.get("description") or {}
-
+        # Описание вакансии: если description — JSON-поле (dict),
+        # используем как раньше. Если это отдельные колонки —
+        # собираем из атрибутов модели.
+        description =  {}
         if not isinstance(description, dict):
             description = {}
 
-        responsibilities = description.get("responsibilities") or []
-        requirements = description.get("requirements") or []
-        conditions = description.get("conditions") or []
+        responsibilities = vacancy.responsibilities
+        requirements = vacancy.requirements
+        conditions = vacancy.conditions
 
         def format_items(items):
-            if not isinstance(items, list):
-                return "Не указано"
-
-            items = [str(item).strip() for item in items if str(item).strip()]
-
-            return "\n".join(f"- {item}" for item in items) if items else "Не указано"
+            return (
+                items if items else "Не указано"
+            )
 
         vacancy_context = (
-            f"\nНазвание вакансии: {vacancy.get('title', 'Не указано')}"
+            f"\nНазвание вакансии: {vacancy.title or 'Не указано'}"
             f"\nСтатус вакансии: {status_description}"
-            f"\n\nОбязанности:\n{format_items(responsibilities)}"
+            f"\n\nОбязанности:\n{format_items(responsibilities) }"
             f"\n\nТребования:\n{format_items(requirements)}"
             f"\n\nУсловия:\n{format_items(conditions)}"
         )
 
     context = (
-        f"Имя кандидата: {candidate['name']}"
+        f"Имя кандидата: {candidate.name}"
         f"{vacancy_context}\n\n"
         "История переписки:\n"
         + "\n".join(chat_history)
         + "\n\nПодготовь один ответ кандидату, "
         "учитывая всю историю переписки."
     )
-
+    logger.info(context)
     try:
         result = generate_reviewed_reply(context)
 
@@ -1468,9 +1414,7 @@ async def generate_candidate_reply(candidate_id: int):
         }
 
     except Exception as error:
-        print(
-            f"[ERROR] Ошибка генерации ответа: {error}"
-        )
+        print(f"[ERROR] Ошибка генерации ответа: {error}")
 
         raise HTTPException(
             status_code=500,
@@ -1572,113 +1516,12 @@ async def health():
     }
 
 
-# # ============================================================
-# ============================================================
-# ============================================================
-# ============================================================
-# ТЕСТ
-#
-# from fastapi import APIRouter, Depends, HTTPException
-# from pydantic import BaseModel
-#
-# router = APIRouter(prefix="/api/hr-director")
-#
-#
-# class ReassignPayload(BaseModel):
-#     candidate_id: int
-#     new_recruiter_id: int
-#
-#
-#
-# @app.get("/testing")
-# async def testing():
-#     return FileResponse(STATIC_DIR / "hr-change-recruter.html")
-#
-#
-#
-# @app.get("/api/hr-director/pending-candidates")
-# async def pending_candidates():
-#     """
-#     Возвращает кандидатов, на сообщения которых рекрутер
-#     не отвечал более 5 дней.
-#
-#     Логика запроса (пример на SQL):
-#     - у кандидата есть назначенный recruiter_id
-#     - последнее сообщение в переписке — от кандидата (sender='candidate')
-#     - с этого сообщения прошло больше 5 дней
-#     - на него до сих пор нет ответа HR
-#     """
-#     candidate_id = 205
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     vacancies = read_collection(
-#         VACANCIES_FILE,
-#         "vacancies",
-#     )
-#     vacancy = next(
-#         (
-#             item
-#             for item in vacancies
-#             if item["id"] == candidate["vacancy_id"]
-#         ),
-#         None,
-#     )
-#
-#     messages = read_collection(
-#         MESSAGES_FILE,
-#         "messages",
-#     )
-#     history = [
-#         message
-#         for message in messages
-#         if message["candidate_id"] == candidate_id
-#     ]
-#
-#     rows = [candidate, vacancy , history]
-#     merged = {}
-#     for d in rows:
-#         merged.update(d)
-#
-#     row = merged
-#     items = [
-#         {
-#             "candidate": {
-#                 "id": row["candidate_id"],
-#                 "name": row["candidate_name"],
-#                 "last_message_at": row["last_message_at"],
-#             },
-#             "vacancy_title": row["vacancy_title"],
-#             "recruiter": {
-#                 "id": row["recruiter_id"],
-#                 "name": row["recruiter_name"],
-#             },
-#             "last_activity_at": row["last_message_at"],
-#             # history_url можно не возвращать — фронт сам соберёт
-#             # "history_url": f"/?candidate={row['candidate_id']}",
-#         }
-#         for row in rows
-#     ]
-#
-#     return {"items": items}
-#
-#
-# @app.get("/api/hr-director/recruiters")
-# async def list_recruiters():
-#     """Список всех активных рекрутеров, которым можно передать кандидата."""
-#     # rows = await db.fetch_all("""
-#     #     SELECT id, username AS name
-#     #     FROM users
-#     #     WHERE role = 'recruiter' AND is_active = TRUE
-#     #     ORDER BY username
-#     # """)
-#
-#     rows = [{"id": 1, "name": "A"}]
-#
-#     return {"recruiters": [dict(r) for r in rows]}
-#
-#
+
+@app.get("/me")
+async def me(current_user: CurrentUser = Depends(get_current_user)):
+    return {
+        "id": current_user.id,
+        "username": current_user.username,
+        "role_id": current_user.role_id,
+        "role": current_user.role,
+    }

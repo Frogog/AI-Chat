@@ -602,7 +602,7 @@ async function createCandidateFromInbox() {
     confirmCreateInboxCandidate.textContent = "Создание...";
 
     try {
-        const response = await fetch("/api/inbox/create-candidate", {
+        const response = await apiFetch("/api/inbox/create-candidate", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -1444,7 +1444,7 @@ async function sendMessage() {
     sendMessageBtn.textContent = "Сохранение...";
 
     try {
-        const response = await fetch(
+        const response = await apiFetch(
             `/api/candidates/${encodeURIComponent(candidateId)}/messages`,
             {
                 method: "POST",
@@ -1873,9 +1873,22 @@ async function renderCandidateInfo(candidate) {
     `;
 }
 
-
-
-
-
+async function apiFetch(url, options = {}) {
+    const token = localStorage.getItem("auth_token");
+    const res = await fetch(url, {
+        ...options,
+        headers: {
+            "Content-Type": "application/json",
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            ...(options.headers || {}),
+        },
+    });
+    if (res.status === 401) {
+        localStorage.removeItem("auth_token");
+        window.location.href = "/login";
+        throw new Error("Unauthorized");
+    }
+    return res;
+}
 
 initApp();
