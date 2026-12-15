@@ -1720,7 +1720,7 @@ function renderVacancyInfo(vacancy) {
     item => item.id === vacancy.status_id
     );
 
-    const statusText = status
+        const statusText = status
         ? status.name
         : "Неизвестный статус";
 
@@ -1729,6 +1729,15 @@ function renderVacancyInfo(vacancy) {
         : statusText === "Закрыта"
             ? "status-closed"
             : "";
+
+    const statusOptionsHTML = vacancyStatuses.map(item => `
+        <option
+            value="${item.id}"
+            ${item.id === vacancy.status_id ? "selected" : ""}
+        >
+            ${escapeHTML(item.name)}
+        </option>
+    `).join("");
 
     const sectionHTML = (title, items) => {
         if (!Array.isArray(items) || items.length === 0) return "";
@@ -1747,9 +1756,13 @@ function renderVacancyInfo(vacancy) {
 
     panel.innerHTML = `
         <div class="vacancy-info-meta">
-            <span class="vacancy-status ${statusClass}">
-                ${statusText}
-            </span>
+            <select
+                id="vacancyStatusSelect"
+                class="vacancy-status ${statusClass}"
+            >
+                ${statusOptionsHTML}
+            </select>
+
             ${vacancy.created_at
                 ? `<span>Создана: ${escapeHTML(formatDate(vacancy.created_at))}</span>`
                 : ""}
@@ -1760,8 +1773,83 @@ function renderVacancyInfo(vacancy) {
         ${sectionHTML("Требования", requirements)}
         ${sectionHTML("Условия", conditions)}
     `;
+    const vacancyStatusSelect = document.getElementById("vacancyStatusSelect");
+
+    if (vacancyStatusSelect) {
+        vacancyStatusSelect.addEventListener("change", updateVacancyStatus);
+    }
 }
 
+async function updateVacancyStatus() {
+    if (!state.selectedVacancy) {
+        return;
+    }
+
+    const vacancy = state.selectedVacancy;
+    const select = document.getElementById("vacancyStatusSelect");
+
+    if (!select) {
+        return;
+    }
+
+    const previousStatus = String(vacancy.status_id);
+    const newStatus = select.value;
+
+    if (newStatus === previousStatus) {
+        return;
+    }
+
+    select.disabled = true;
+
+    try {
+        const response = await apiFetch(
+            `/api/vacancies/${encodeURIComponent(vacancy.id)}`,
+            {
+                method: "PATCH",
+                body: JSON.stringify({
+                    status_id: Number(newStatus)
+                })
+            }
+        );
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        vacancy.status_id = Number(newStatus);
+
+        const vacancyInList = state.vacancies.find(
+            item => item.id === vacancy.id
+        );
+
+        if (vacancyInList) {
+            vacancyInList.status_id = Number(newStatus);
+        }
+
+        renderVacancyInfo(vacancy);
+        searchVacancies();
+
+    } catch (error) {
+        console.error("Ошибка изменения статуса вакансии:", error);
+
+        select.value = previousStatus;
+
+        alert(
+            "Не удалось изменить статус вакансии.\n" +
+            error.message
+        );
+    } finally {
+        const currentSelect = document.getElementById("vacancyStatusSelect");
+
+        if (currentSelect) {
+            currentSelect.disabled = false;
+        }
+    }
+}
 
 // ========================================
 // ОТОБРАЖЕНИЕ ИНФОРМАЦИИ О КАНДИДАТЕ

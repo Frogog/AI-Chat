@@ -1061,6 +1061,30 @@
             "external_id": "48",
             "content": "Привет, а у вас работает впн?",
             "sent_at": "2026-12-15T14:06:31.202989+00:00"
+        },
+        {
+            "id": 3094,
+            "candidate_id": 205,
+            "sender": "candidate",
+            "channel": "vk",
+            "chat_id": "vk:460450332",
+            "user_id": "460450332",
+            "user_name": "Rainbow Ray",
+            "external_id": "152",
+            "content": "Привет!",
+            "sent_at": "2026-12-15T17:57:40.356721+00:00"
+        },
+        {
+            "id": 3095,
+            "candidate_id": 205,
+            "sender": "candidate",
+            "channel": "vk",
+            "chat_id": "vk:460450332",
+            "user_id": "460450332",
+            "user_name": "Rainbow Ray",
+            "external_id": "153",
+            "content": "Привет!",
+            "sent_at": "2026-12-15T17:58:34.617914+00:00"
         }
     ]
 }
