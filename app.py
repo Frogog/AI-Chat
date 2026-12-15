@@ -20,7 +20,7 @@ from fastapi import (
     HTTPException,
     Request,
     WebSocket,
-    WebSocketDisconnect, logger,
+    WebSocketDisconnect, logger, Depends,
 )
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -29,6 +29,7 @@ from llama_cpp import Llama
 
 from contextlib import asynccontextmanager
 
+from api.routes.currentUser import CurrentUser, get_current_user
 from core.bus import Bus
 from core.dispatcher import Dispatcher
 from core.ws_manager import WSManager
@@ -983,7 +984,11 @@ async def link_inbox_to_candidate(body: InboxLinkCreate):
     }
 
 @app.post("/api/inbox/create-candidate")
-async def create_candidate_from_inbox(body: InboxCandidateCreate):
+async def create_candidate_from_inbox(
+        body: InboxCandidateCreate,
+        user: CurrentUser = Depends(get_current_user),
+
+):
     name = body.name.strip()
 
     if not name:
@@ -1054,6 +1059,7 @@ async def create_candidate_from_inbox(body: InboxCandidateCreate):
         "status_id": status.id,
         "applied_at": datetime.now(timezone.utc),
         "last_message_at": last_message_at,
+        "hr_user_id": user.id
     })
 
     # 7. Привязываем вакансию через VacancyCandidate
@@ -1135,6 +1141,7 @@ async def get_candidate_channels(candidate_id: int):
 async def create_candidate_message(
     candidate_id: int,
     body: MessageCreate,
+    user: CurrentUser = Depends(get_current_user),
 ):
     content = body.content.strip()
 
@@ -1239,6 +1246,7 @@ async def create_candidate_message(
         "external_id": body.external_id,
         "content": content,
         "sent_at": timestamp,
+        "hr_user_id": user.id,
     })
 
     # Обновляем last_message_at у кандидата.
@@ -1289,42 +1297,6 @@ async def update_candidate_status(
         "candidate": serialize_candidate(updated),
     }
 
-
-#
-# @app.patch("/api/candidates/{candidate_id}/status")
-# async def update_candidate_status(
-#     candidate_id: int,
-#     body: CandidateStatusUpdate,
-# ):
-#     with DATA_LOCK:
-#         candidates = read_collection(
-#             CANDIDATES_FILE,
-#             "candidates",
-#         )
-#
-#         candidate = find_candidate(
-#             candidates,
-#             candidate_id,
-#         )
-#
-#         if candidate is None:
-#             raise HTTPException(
-#                 status_code=404,
-#                 detail="Кандидат не найден",
-#             )
-#
-#         candidate["status"] = body.status
-#
-#         write_collection(
-#             CANDIDATES_FILE,
-#             "candidates",
-#             candidates,
-#         )
-#
-#     return {
-#         "status": "updated",
-#         "candidate": candidate,
-#     }
 
 # ============================================================
 # 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
@@ -1449,140 +1421,6 @@ async def generate_candidate_reply(candidate_id: int):
             detail="Не удалось сгенерировать ответ Qwen",
         )
 
-#
-# @app.post("/api/candidates/{candidate_id}/generate-reply")
-# async def generate_candidate_reply(candidate_id: int):
-#
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     if candidate is None:
-#         raise HTTPException(
-#             status_code=404,
-#             detail="Кандидат не найден",
-#         )
-#
-#     vacancies = read_collection(
-#         VACANCIES_FILE,
-#         "vacancies",
-#     )
-#
-#     vacancy = next(
-#         (
-#             item
-#             for item in vacancies
-#             if item["id"] == candidate["vacancy_id"]
-#         ),
-#         None,
-#     )
-#
-#     messages = read_collection(
-#         MESSAGES_FILE,
-#         "messages",
-#     )
-#
-#     history = [
-#         message
-#         for message in messages
-#         if message["candidate_id"] == candidate_id
-#     ]
-#
-#     history.sort(key=lambda message: message["sent_at"])
-#
-#     if not history:
-#         raise HTTPException(
-#             status_code=400,
-#             detail="История переписки пуста",
-#         )
-#
-#     if history[-1]["sender"] != "candidate":
-#         return {
-#             "status": "skipped",
-#             "reason": "Последнее сообщение отправлено HR",
-#             "reply": None,
-#         }
-#
-#     # Формируем контекст всей доступной истории.
-#     chat_history = []
-#
-#     for message in history[-MAX_HISTORY:]:
-#         role = (
-#             "assistant"
-#             if message["sender"] == "hr"
-#             else "user"
-#         )
-#
-#         chat_history.append(
-#             f"{'HR' if role == 'assistant' else 'Кандидат'}: "
-#             f"{message['content']}"
-#         )
-#
-#     vacancy_context = ""
-#
-#     if vacancy:
-#         vacancy_status = vacancy.get("status")
-#
-#         status_description = {
-#             "active": "ОТКРЫТА",
-#             "closed": "ЗАКРЫТА",
-#         }.get(vacancy_status, "НЕИЗВЕСТЕН")
-#
-#         description = vacancy.get("description") or {}
-#
-#         if not isinstance(description, dict):
-#             description = {}
-#
-#         responsibilities = description.get("responsibilities") or []
-#         requirements = description.get("requirements") or []
-#         conditions = description.get("conditions") or []
-#
-#         def format_items(items):
-#             if not isinstance(items, list):
-#                 return "Не указано"
-#
-#             items = [str(item).strip() for item in items if str(item).strip()]
-#
-#             return "\n".join(f"- {item}" for item in items) if items else "Не указано"
-#
-#         vacancy_context = (
-#             f"\nНазвание вакансии: {vacancy.get('title', 'Не указано')}"
-#             f"\nСтатус вакансии: {status_description}"
-#             f"\n\nОбязанности:\n{format_items(responsibilities)}"
-#             f"\n\nТребования:\n{format_items(requirements)}"
-#             f"\n\nУсловия:\n{format_items(conditions)}"
-#         )
-#
-#     context = (
-#         f"Имя кандидата: {candidate['name']}"
-#         f"{vacancy_context}\n\n"
-#         "История переписки:\n"
-#         + "\n".join(chat_history)
-#         + "\n\nПодготовь один ответ кандидату, "
-#         "учитывая всю историю переписки."
-#     )
-#
-#     try:
-#         result = generate_reviewed_reply(context)
-#
-#         return {
-#             "status": "generated",
-#             "reply": result["reply"],
-#         }
-#
-#     except Exception as error:
-#         print(
-#             f"[ERROR] Ошибка генерации ответа: {error}"
-#         )
-#
-#         raise HTTPException(
-#             status_code=500,
-#             detail="Не удалось сгенерировать ответ Qwen",
-#         )
-
 # ============================================================
 # 12. СТАРЫЙ ТЕСТОВЫЙ ЧАТ С QWEN
 # ============================================================
@@ -1678,113 +1516,12 @@ async def health():
     }
 
 
-# # ============================================================
-# ============================================================
-# ============================================================
-# ============================================================
-# ТЕСТ
-#
-# from fastapi import APIRouter, Depends, HTTPException
-# from pydantic import BaseModel
-#
-# router = APIRouter(prefix="/api/hr-director")
-#
-#
-# class ReassignPayload(BaseModel):
-#     candidate_id: int
-#     new_recruiter_id: int
-#
-#
-#
-# @app.get("/testing")
-# async def testing():
-#     return FileResponse(STATIC_DIR / "hr-change-recruter.html")
-#
-#
-#
-# @app.get("/api/hr-director/pending-candidates")
-# async def pending_candidates():
-#     """
-#     Возвращает кандидатов, на сообщения которых рекрутер
-#     не отвечал более 5 дней.
-#
-#     Логика запроса (пример на SQL):
-#     - у кандидата есть назначенный recruiter_id
-#     - последнее сообщение в переписке — от кандидата (sender='candidate')
-#     - с этого сообщения прошло больше 5 дней
-#     - на него до сих пор нет ответа HR
-#     """
-#     candidate_id = 205
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     vacancies = read_collection(
-#         VACANCIES_FILE,
-#         "vacancies",
-#     )
-#     vacancy = next(
-#         (
-#             item
-#             for item in vacancies
-#             if item["id"] == candidate["vacancy_id"]
-#         ),
-#         None,
-#     )
-#
-#     messages = read_collection(
-#         MESSAGES_FILE,
-#         "messages",
-#     )
-#     history = [
-#         message
-#         for message in messages
-#         if message["candidate_id"] == candidate_id
-#     ]
-#
-#     rows = [candidate, vacancy , history]
-#     merged = {}
-#     for d in rows:
-#         merged.update(d)
-#
-#     row = merged
-#     items = [
-#         {
-#             "candidate": {
-#                 "id": row["candidate_id"],
-#                 "name": row["candidate_name"],
-#                 "last_message_at": row["last_message_at"],
-#             },
-#             "vacancy_title": row["vacancy_title"],
-#             "recruiter": {
-#                 "id": row["recruiter_id"],
-#                 "name": row["recruiter_name"],
-#             },
-#             "last_activity_at": row["last_message_at"],
-#             # history_url можно не возвращать — фронт сам соберёт
-#             # "history_url": f"/?candidate={row['candidate_id']}",
-#         }
-#         for row in rows
-#     ]
-#
-#     return {"items": items}
-#
-#
-# @app.get("/api/hr-director/recruiters")
-# async def list_recruiters():
-#     """Список всех активных рекрутеров, которым можно передать кандидата."""
-#     # rows = await db.fetch_all("""
-#     #     SELECT id, username AS name
-#     #     FROM users
-#     #     WHERE role = 'recruiter' AND is_active = TRUE
-#     #     ORDER BY username
-#     # """)
-#
-#     rows = [{"id": 1, "name": "A"}]
-#
-#     return {"recruiters": [dict(r) for r in rows]}
-#
-#
+
+@app.get("/me")
+async def me(current_user: CurrentUser = Depends(get_current_user)):
+    return {
+        "id": current_user.id,
+        "username": current_user.username,
+        "role_id": current_user.role_id,
+        "role": current_user.role,
+    }
