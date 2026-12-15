@@ -598,6 +598,7 @@ from api.routes import (
     candidates,
     candidate_channels,
     messages,
+    auth
 )
 
 app = FastAPI(
@@ -612,6 +613,7 @@ app.include_router(vacancy_statuses.router)
 app.include_router(vacancies.router)
 app.include_router(candidates.router)
 app.include_router(candidate_channels.router)
+app.include_router(auth.router)
 #app.include_router(messages.router)
 
 app.mount(
@@ -619,6 +621,10 @@ app.mount(
     StaticFiles(directory=str(STATIC_DIR)),
     name="static",
 )
+
+@app.get("/login")
+async def login_page():
+    return FileResponse(str(STATIC_DIR / "login.html"))
 
 @app.websocket("/ws/candidates/{candidate_id}")
 async def candidate_websocket(

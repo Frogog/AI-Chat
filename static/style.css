@@ -1513,3 +1513,35 @@ button {
         max-height: none;
     }
 }
+
+/* Кнопки действий в шапке */
+.header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.logout-button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+
+    background: #ffffff;
+    color: #334155;
+
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+
+    font-size: 14px;
+    font-weight: 600;
+
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.logout-button:hover {
+    background: #fff1f2;
+    color: #dc2626;
+    border-color: #fecaca;
+}

@@ -20,10 +20,22 @@
 
         <div class="header-caption">HR Communication Platform</div>
 
-        <button class="inbox-button" id="openInboxBtn" type="button">
-            <span>Входящие</span>
-            <span class="inbox-count" id="inboxCount">0</span>
-        </button>
+        <div class="header-actions">
+
+            <button class="inbox-button" id="openInboxBtn" type="button">
+                <span>Входящие</span>
+                <span class="inbox-count" id="inboxCount">0</span>
+            </button>
+            <div class="current-user" id="currentUser">
+                <span class="current-user-name" id="currentUserName"></span>
+                <span class="current-user-role" id="currentUserRole"></span>
+            </div>
+            <button class="logout-button" id="logoutBtn" type="button">
+                <span>↪</span>
+                <span>Выйти</span>
+            </button>
+
+        </div>
     </header>
 
     <main class="app-content">

@@ -2,6 +2,29 @@
 "use strict";
 
 // ========================================
+// ТЕКУЩИЙ АВТОРИЗОВАННЫЙ ПОЛЬЗОВАТЕЛЬ
+// ========================================
+
+const currentUser = JSON.parse(
+    localStorage.getItem("auth_user") || "null"
+);
+
+const currentUserName = document.getElementById("currentUserName");
+const currentUserRole = document.getElementById("currentUserRole");
+
+if (currentUser) {
+    currentUserName.textContent = currentUser.username;
+
+    const roleNames = {
+        HR_specialist: "HR-специалист",
+        HR_director: "HR-директор"
+    };
+
+    currentUserRole.textContent =
+        roleNames[currentUser.role] || currentUser.role;
+}
+
+// ========================================
 // 1. СОСТОЯНИЕ ПРИЛОЖЕНИЯ
 // ========================================
 
@@ -32,6 +55,8 @@ const inboxList = document.getElementById("inboxList");
 const openInboxBtn = document.getElementById("openInboxBtn");
 const inboxCount = document.getElementById("inboxCount");
 const backFromInbox = document.getElementById("backFromInbox");
+
+const logoutBtn = document.getElementById("logoutBtn");
 
 const messagesList = document.getElementById("messages");
 const messageInput = document.getElementById("messageInput");
@@ -1493,6 +1518,19 @@ chatCandidateStatus.addEventListener(
     "change",
     updateCandidateStatus
 );
+
+// ========================================
+// ВЫХОД ИЗ АККАУНТА
+// ========================================
+
+logoutBtn.addEventListener("click", () => {
+    closeCandidateSocket();
+
+    localStorage.removeItem("auth_token");
+    localStorage.removeItem("auth_user");
+
+    window.location.href = "/login";
+});
 
 // ========================================
 // 13. КНОПКИ НАЗАД
