@@ -3,7 +3,11 @@ uvicorn[standard]==0.32.0
 huggingface-hub==0.26.2
 python-multipart==0.0.12
 #aiogram == 3.34.0
-
+sqlalchemy
+asyncpg
+greenlet
+passlib
+argon2-cffi
 #pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu121
 #pip install llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 #pip install huggingface-hub

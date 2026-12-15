@@ -94,7 +94,7 @@
             "name": "Вика",
             "status": "not_viewed",
             "applied_at": "2026-11-22",
-            "last_message_at": "2026-12-14T18:02:39Z"
+            "last_message_at": "2026-12-15T14:06:31.202989+00:00"
         },
         {
             "id": 304,
@@ -102,7 +102,23 @@
             "name": "Алексей Киселёв",
             "status": "not_viewed",
             "applied_at": "2026-12-14",
-            "last_message_at": "2026-12-14T19:48:49Z"
+            "last_message_at": "2026-12-15T14:06:31.202989+00:00"
+        },
+        {
+            "id": 305,
+            "vacancy_id": 1,
+            "name": "Александр Семененко",
+            "status": "not_viewed",
+            "applied_at": "2026-12-14",
+            "last_message_at": "2026-12-14T20:16:27Z"
+        },
+        {
+            "id": 306,
+            "vacancy_id": 3,
+            "name": "Сергей Чехляев",
+            "status": "not_viewed",
+            "applied_at": "2026-12-14",
+            "last_message_at": "2026-12-14T20:37:58.028107+00:00"
         }
     ]
 }

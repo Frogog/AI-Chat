@@ -1,4 +1,4 @@
-# app/adapters/telegram.py
+# api/adapters/telegram.py
 import asyncio
 import uuid
 from datetime import datetime, timezone

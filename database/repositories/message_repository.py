@@ -1,0 +1,44 @@
+from sqlalchemy import select
+
+from database.models.message import Message
+from database.connection import async_session
+
+
+class MessageRepository:
+
+    @staticmethod
+    async def get_by_candidate(candidate_id: int) -> list[Message]:
+        async with async_session() as session:
+            result = await session.execute(
+                select(Message)
+                .where(Message.candidate_id == candidate_id)
+                .order_by(Message.sent_at)
+            )
+            return list(result.scalars().all())
+
+    @staticmethod
+    async def get_incoming() -> list[Message]:
+        async with async_session() as session:
+            result = await session.execute(
+                select(Message)
+                .where(
+                    Message.candidate_id.is_(None),
+                    Message.sender == "candidate",
+                )
+                .order_by(Message.sent_at)
+            )
+            return list(result.scalars().all())
+
+    @staticmethod
+    async def get_by_id(message_id: int) -> Message | None:
+        async with async_session() as session:
+            return await session.get(Message, message_id)
+
+    @staticmethod
+    async def create(data: dict) -> Message:
+        async with async_session() as session:
+            message = Message(**data)
+            session.add(message)
+            await session.commit()
+            await session.refresh(message)
+            return message
