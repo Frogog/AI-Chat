@@ -1702,12 +1702,21 @@ async function renderCandidateInfo(candidate) {
     panel.innerHTML = `
         <div class="candidate-info-header">
             <div class="candidate-info-name">
+            Информация по кандидату
+            </div>
+            <!-- 
+             <span class="candidate-status ${statusClass}">
+                 ${escapeHTML(statusText)}
+             </span>
+            -->
+        </div>
+        <div class="candidate-info-section">
+            <h3>Имя</h3>
+            <div class="candidate-info-value">
                 ${escapeHTML(candidate.name)}
             </div>
-            <span class="candidate-status ${statusClass}">
-                ${escapeHTML(statusText)}
-            </span>
         </div>
+
 
         <div class="candidate-info-section">
             <h3>Отклик</h3>
