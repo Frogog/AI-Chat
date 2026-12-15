@@ -1610,3 +1610,115 @@ async def health():
         "status": "ok",
         "model": MODEL_FILE,
     }
+
+
+# # ============================================================
+# ============================================================
+# ============================================================
+# ============================================================
+# ТЕСТ
+#
+# from fastapi import APIRouter, Depends, HTTPException
+# from pydantic import BaseModel
+#
+# router = APIRouter(prefix="/api/hr-director")
+#
+#
+# class ReassignPayload(BaseModel):
+#     candidate_id: int
+#     new_recruiter_id: int
+#
+#
+#
+# @app.get("/testing")
+# async def testing():
+#     return FileResponse(STATIC_DIR / "hr-change-recruter.html")
+#
+#
+#
+# @app.get("/api/hr-director/pending-candidates")
+# async def pending_candidates():
+#     """
+#     Возвращает кандидатов, на сообщения которых рекрутер
+#     не отвечал более 5 дней.
+#
+#     Логика запроса (пример на SQL):
+#     - у кандидата есть назначенный recruiter_id
+#     - последнее сообщение в переписке — от кандидата (sender='candidate')
+#     - с этого сообщения прошло больше 5 дней
+#     - на него до сих пор нет ответа HR
+#     """
+#     candidate_id = 205
+#     candidates = read_collection(
+#         CANDIDATES_FILE,
+#         "candidates",
+#     )
+#
+#     candidate = find_candidate(candidates, candidate_id)
+#
+#     vacancies = read_collection(
+#         VACANCIES_FILE,
+#         "vacancies",
+#     )
+#     vacancy = next(
+#         (
+#             item
+#             for item in vacancies
+#             if item["id"] == candidate["vacancy_id"]
+#         ),
+#         None,
+#     )
+#
+#     messages = read_collection(
+#         MESSAGES_FILE,
+#         "messages",
+#     )
+#     history = [
+#         message
+#         for message in messages
+#         if message["candidate_id"] == candidate_id
+#     ]
+#
+#     rows = [candidate, vacancy , history]
+#     merged = {}
+#     for d in rows:
+#         merged.update(d)
+#
+#     row = merged
+#     items = [
+#         {
+#             "candidate": {
+#                 "id": row["candidate_id"],
+#                 "name": row["candidate_name"],
+#                 "last_message_at": row["last_message_at"],
+#             },
+#             "vacancy_title": row["vacancy_title"],
+#             "recruiter": {
+#                 "id": row["recruiter_id"],
+#                 "name": row["recruiter_name"],
+#             },
+#             "last_activity_at": row["last_message_at"],
+#             # history_url можно не возвращать — фронт сам соберёт
+#             # "history_url": f"/?candidate={row['candidate_id']}",
+#         }
+#         for row in rows
+#     ]
+#
+#     return {"items": items}
+#
+#
+# @app.get("/api/hr-director/recruiters")
+# async def list_recruiters():
+#     """Список всех активных рекрутеров, которым можно передать кандидата."""
+#     # rows = await db.fetch_all("""
+#     #     SELECT id, username AS name
+#     #     FROM users
+#     #     WHERE role = 'recruiter' AND is_active = TRUE
+#     #     ORDER BY username
+#     # """)
+#
+#     rows = [{"id": 1, "name": "A"}]
+#
+#     return {"recruiters": [dict(r) for r in rows]}
+#
+#
