@@ -2,6 +2,8 @@
 
 import os
 
+import logging
+
 from adapters.vk import VKAdapter
 from adapters.telegram import TelegramAdapter
 
@@ -18,7 +20,7 @@ from fastapi import (
     HTTPException,
     Request,
     WebSocket,
-    WebSocketDisconnect,
+    WebSocketDisconnect, logger,
 )
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,6 +34,8 @@ from core.dispatcher import Dispatcher
 from core.ws_manager import WSManager
 import asyncio
 from dotenv import load_dotenv
+
+from database.repositories import MessageRepository
 
 load_dotenv()
 
@@ -669,23 +673,19 @@ async def index():
 # 8. ВХОДЯЩИЕ ОБРАЩЕНИЯ
 # ============================================================
 
-def get_inbox_groups():
+logger = logging.getLogger("uvicorn.error")
+
+
+async def get_inbox_groups():
     """Возвращает непривязанные обращения, сгруппированные по диалогам."""
 
-    messages = read_collection(
-        MESSAGES_FILE,
-        "messages",
-    )
+    messages = await MessageRepository.get_incoming()
 
     groups = {}
 
     for message in messages:
-        # Берём только сообщения без привязанного кандидата.
-        if message.get("candidate_id") is not None:
-            continue
-
-        channel = message.get("channel")
-        chat_id = message.get("chat_id")
+        channel = message.channel
+        chat_id = message.chat_id
 
         if not channel or not chat_id:
             continue
@@ -696,24 +696,44 @@ def get_inbox_groups():
             groups[key] = {
                 "channel": channel,
                 "chat_id": str(chat_id),
-                "user_id": message.get("user_id"),
-                "user_name": message.get("user_name"),
+                "user_id": message.user_id,
+                "user_name": message.user_name,
                 "messages": [],
             }
 
         group = groups[key]
-        group["messages"].append(message)
 
-        # Сохраняем имя и ID, если они появились в одном из сообщений.
-        if message.get("user_id"):
-            group["user_id"] = message["user_id"]
+        # Сериализуем ORM-объект в dict для API
+        group["messages"].append({
+            "id": message.id,
+            "candidate_id": message.candidate_id,
+            "sender": message.sender,
+            "channel": message.channel,
+            "chat_id": message.chat_id,
+            "user_id": message.user_id,
+            "user_name": message.user_name,
+            "external_id": message.external_id,
+            "content": message.content,
+            "sent_at": (
+                message.sent_at.isoformat().replace("+00:00", "Z")
+                if message.sent_at is not None
+                else None
+            ),
+        })
 
-        if message.get("user_name"):
-            group["user_name"] = message["user_name"]
+        # Сохраняем имя и ID, если они появились в одном из сообщений
+        if message.user_id:
+            group["user_id"] = message.user_id
+
+        if message.user_name:
+            group["user_name"] = message.user_name
 
     result = []
 
     for group in groups.values():
+        # get_incoming() уже отдаёт сообщения в порядке sent_at,
+        # но сортируем явно — на случай, если порядок групп собран
+        # из разных источников.
         group["messages"].sort(
             key=lambda item: item.get("sent_at") or ""
         )
@@ -734,6 +754,7 @@ def get_inbox_groups():
             "messages": group["messages"],
         })
 
+
     result.sort(
         key=lambda item: item["last_message_at"] or "",
         reverse=True,
@@ -742,11 +763,84 @@ def get_inbox_groups():
     return result
 
 
+# def get_inbox_groups():
+#     """Возвращает непривязанные обращения, сгруппированные по диалогам."""
+#
+#     messages = read_collection(
+#         MESSAGES_FILE,
+#         "messages",
+#     )
+#
+#     groups = {}
+#
+#     for message in messages:
+#         # Берём только сообщения без привязанного кандидата.
+#         if message.get("candidate_id") is not None:
+#             continue
+#
+#         channel = message.get("channel")
+#         chat_id = message.get("chat_id")
+#
+#         if not channel or not chat_id:
+#             continue
+#
+#         key = (channel, str(chat_id))
+#
+#         if key not in groups:
+#             groups[key] = {
+#                 "channel": channel,
+#                 "chat_id": str(chat_id),
+#                 "user_id": message.get("user_id"),
+#                 "user_name": message.get("user_name"),
+#                 "messages": [],
+#             }
+#
+#         group = groups[key]
+#         group["messages"].append(message)
+#
+#         # Сохраняем имя и ID, если они появились в одном из сообщений.
+#         if message.get("user_id"):
+#             group["user_id"] = message["user_id"]
+#
+#         if message.get("user_name"):
+#             group["user_name"] = message["user_name"]
+#
+#     result = []
+#
+#     for group in groups.values():
+#         group["messages"].sort(
+#             key=lambda item: item.get("sent_at") or ""
+#         )
+#
+#         last_message = group["messages"][-1]
+#
+#         result.append({
+#             "channel": group["channel"],
+#             "chat_id": group["chat_id"],
+#             "user_id": group["user_id"],
+#             "user_name": (
+#                 group["user_name"]
+#                 or group["user_id"]
+#                 or group["chat_id"]
+#             ),
+#             "last_message": last_message.get("content", ""),
+#             "last_message_at": last_message.get("sent_at"),
+#             "messages": group["messages"],
+#         })
+#
+#     result.sort(
+#         key=lambda item: item["last_message_at"] or "",
+#         reverse=True,
+#     )
+#
+#     return result
+
+
 @app.get("/api/inbox")
 async def get_inbox():
     """Возвращает список непривязанных обращений."""
 
-    inbox = get_inbox_groups()
+    inbox = await get_inbox_groups()
 
     return {
         "inbox": inbox,
@@ -758,7 +852,7 @@ async def get_inbox():
 async def get_inbox_count():
     """Возвращает количество уникальных непривязанных обращений."""
 
-    inbox = get_inbox_groups()
+    inbox = await get_inbox_groups()
 
     return {
         "count": len(inbox),
