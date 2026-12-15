@@ -21,7 +21,7 @@ class VacancyResponse(BaseModel):
     responsibilities: str
     requirements: str
     conditions: str
-
+    candidates_count: int = 0
 
 class VacancyUpdate(BaseModel):
     title: str | None = None

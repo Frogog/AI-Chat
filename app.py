@@ -665,33 +665,6 @@ async def index():
 # 7. ВАКАНСИИ
 # ============================================================
 
-@app.get("/api/vacancies")
-async def get_vacancies():
-    vacancies = read_collection(
-        VACANCIES_FILE,
-        "vacancies",
-    )
-
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    result = []
-
-    for vacancy in vacancies:
-        vacancy_data = vacancy.copy()
-
-        vacancy_data["candidates_count"] = sum(
-            1
-            for candidate in candidates
-            if candidate["vacancy_id"] == vacancy["id"]
-        )
-
-        result.append(vacancy_data)
-
-    return {"vacancies": result}
-
 # ============================================================
 # 8. ВХОДЯЩИЕ ОБРАЩЕНИЯ
 # ============================================================

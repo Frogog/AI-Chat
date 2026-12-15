@@ -293,7 +293,7 @@ async function loadVacancies() {
 
 
         const data = await response.json();
-        state.vacancies = data.vacancies || [];
+        state.vacancies = Array.isArray(data) ? data : data.vacancies || [];
 
 
         renderVacancies(state.vacancies);
@@ -553,7 +553,7 @@ async function openCreateInboxCandidateModal() {
         const data = await response.json();
 
         // API возвращает объект с массивом vacancies
-        const vacancies = data.vacancies || [];
+        const vacancies = Array.isArray(data) ? data : data.vacancies || [];
 
         inboxCandidateVacancy.innerHTML = `
             <option value="">Выберите вакансию</option>
@@ -706,7 +706,7 @@ async function openLinkInboxCandidateModal() {
         }
 
         const data = await response.json();
-        const vacancies = data.vacancies || [];
+        const vacancies = Array.isArray(data) ? data : data.vacancies || [];
 
         linkInboxVacancy.innerHTML = `
             <option value="">Выберите вакансию</option>
@@ -895,21 +895,21 @@ function renderVacancies(vacancies) {
         const card = document.createElement("div");
         card.className = "vacancy-card";
 
-        const statusClass =
-            vacancy.status === "active"
-                ? "status-active"
-                : "status-closed";
+        const isActive = vacancy.status_id === 1;
 
-        const statusText =
-            vacancy.status === "active"
-                ? "Активна"
-                : "Закрыта";
+        const statusClass = isActive
+            ? "status-active"
+            : "status-closed";
+
+        const statusText = isActive
+            ? "Активна"
+            : "Закрыта";
 
         card.innerHTML = `
             <div class="vacancy-info">
                 <h3>${escapeHTML(vacancy.title)}</h3>
                 <div class="vacancy-department">
-                    ${escapeHTML(vacancy.department)}
+                    Создана: ${new Date(vacancy.created_at).toLocaleDateString("ru-RU")}
                 </div>
             </div>
 
@@ -1637,14 +1637,25 @@ function renderVacancyInfo(vacancy) {
 
     if (!panel) return;
 
-    const description = vacancy.description || {};
-    const responsibilities = description.responsibilities || [];
-    const requirements = description.requirements || [];
-    const conditions = description.conditions || [];
+    const responsibilities = (vacancy.responsibilities || "")
+        .split(",")
+        .map(item => item.trim())
+        .filter(Boolean);
 
-    const statusText = vacancy.status === "active" ? "Активна" : "Закрыта";
-    const statusClass =
-        vacancy.status === "active" ? "status-active" : "status-closed";
+    const requirements = (vacancy.requirements || "")
+        .split(",")
+        .map(item => item.trim())
+        .filter(Boolean);
+
+    const conditions = (vacancy.conditions || "")
+        .split(",")
+        .map(item => item.trim())
+        .filter(Boolean);
+
+    const isActive = vacancy.status_id === 1;
+
+    const statusText = isActive ? "Активна" : "Закрыта";
+    const statusClass = isActive ? "status-active" : "status-closed";
 
     const sectionHTML = (title, items) => {
         if (!Array.isArray(items) || items.length === 0) return "";
