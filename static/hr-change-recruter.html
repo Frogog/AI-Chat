@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI-Chat — Передача кандидатов</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+                         Roboto, Arial, sans-serif;
+            background: #f5f6fa;
+            color: #252538;
+            min-height: 100vh;
+        }
+
+        button,
+        input,
+        select {
+            font: inherit;
+        }
+
+        button {
+            cursor: pointer;
+        }
+
+        .app-container {
+            width: 100%;
+            max-width: 1100px;
+            min-height: 100vh;
+            margin: 0 auto;
+            padding: 0 32px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Шапка */
+
+        .app-header {
+            height: 76px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid #e8e8f0;
+            flex-shrink: 0;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            font-size: 21px;
+            font-weight: 700;
+            letter-spacing: -0.5px;
+        }
+
+        .logo-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 11px;
+            background: #6955d9;
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            font-weight: 700;
+        }
+
+        .role-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 32px;
+            padding: 0 12px;
+            border-radius: 20px;
+            background: #f0edff;
+            color: #6955d9;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .header-link {
+            color: #6955d9;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .header-link:hover {
+            color: #4936b5;
+        }
+
+        /* Контент */
+
+        .app-content {
+            flex: 1;
+            padding: 34px 0 50px;
+        }
+
+        .page-heading {
+            margin-bottom: 24px;
+        }
+
+        .page-heading h1 {
+            font-size: 27px;
+            font-weight: 700;
+            letter-spacing: -0.7px;
+            margin-bottom: 7px;
+        }
+
+        .page-heading p {
+            color: #9292a5;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        /* Состояния */
+
+        .loading-state,
+        .empty-state,
+        .error-state {
+            background: white;
+            border: 1px solid #e9e9f0;
+            border-radius: 12px;
+            padding: 40px 20px;
+            text-align: center;
+            color: #9292a5;
+            font-size: 14px;
+        }
+
+        .error-state {
+            color: #c34d5a;
+        }
+
+        /* Список карточек */
+
+        .transfer-list {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* Карточка кандидата */
+
+        .transfer-card {
+            background: #ffffff;
+            border: 1px solid #e9e9f0;
+            border-radius: 14px;
+            padding: 22px;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .transfer-card:hover {
+            border-color: #c9c0f5;
+            box-shadow: 0 5px 18px rgba(40, 35, 90, 0.06);
+        }
+
+        .transfer-card-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .transfer-candidate-name {
+            font-size: 17px;
+            font-weight: 650;
+            color: #252538;
+            margin-bottom: 5px;
+        }
+
+        .transfer-vacancy {
+            color: #77778c;
+            font-size: 13px;
+        }
+
+        .transfer-wait-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            background: #fdebed;
+            color: #c34d5a;
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .transfer-wait-badge.warning {
+            background: #fff1df;
+            color: #c27a20;
+        }
+
+        /* Мета: рекрутер + даты */
+
+        .transfer-meta {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 14px;
+            padding: 14px 16px;
+            background: #fafaff;
+            border-radius: 10px;
+            margin-bottom: 18px;
+        }
+
+        .transfer-meta-item {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .transfer-meta-label {
+            font-size: 11px;
+            color: #9999a8;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            font-weight: 600;
+        }
+
+        .transfer-meta-value {
+            font-size: 14px;
+            color: #252538;
+            font-weight: 500;
+        }
+
+        .transfer-meta-value.recruiter {
+            color: #6955d9;
+        }
+
+        /* Действия */
+
+        .transfer-actions {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .history-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 40px;
+            padding: 0 14px;
+            border: 1px solid #e0e0ea;
+            border-radius: 9px;
+            background: #ffffff;
+            color: #4a4a5c;
+            font-size: 13px;
+            font-weight: 600;
+            text-decoration: none;
+            transition: border-color 0.2s, color 0.2s;
+            white-space: nowrap;
+        }
+
+        .history-link:hover {
+            border-color: #8c7be5;
+            color: #6955d9;
+        }
+
+        .reassign-form {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex: 1;
+            min-width: 260px;
+        }
+
+        .reassign-select {
+            flex: 1;
+            height: 40px;
+            padding: 0 12px;
+            border: 1px solid #e0e0ea;
+            border-radius: 9px;
+            background: #ffffff;
+            color: #252538;
+            font-size: 13px;
+            outline: none;
+            cursor: pointer;
+            transition: border-color 0.2s, box-shadow 0.2s;
+        }
+
+        .reassign-select:focus {
+            border-color: #8c7be5;
+            box-shadow: 0 0 0 3px rgba(105, 85, 217, 0.1);
+        }
+
+        .reassign-select:disabled {
+            background: #f7f7fa;
+            cursor: not-allowed;
+        }
+
+        .reassign-button {
+            height: 40px;
+            padding: 0 18px;
+            border: 1px solid #6955d9;
+            border-radius: 9px;
+            background: #6955d9;
+            color: #ffffff;
+            font-size: 13px;
+            font-weight: 600;
+            white-space: nowrap;
+            transition: background 0.2s;
+        }
+
+        .reassign-button:hover:not(:disabled) {
+            background: #5542c1;
+        }
+
+        .reassign-button:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+
+        /* Подвал */
+
+        .app-footer {
+            border-top: 1px solid #e8e8f0;
+            padding: 20px 0;
+            text-align: center;
+            color: #a0a0af;
+            font-size: 11px;
+        }
+
+        /* Тосты */
+
+        .toast-container {
+            position: fixed;
+            right: 24px;
+            bottom: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            z-index: 2000;
+        }
+
+        .toast {
+            background: #ffffff;
+            border: 1px solid #e9e9f0;
+            border-left: 4px solid #6955d9;
+            border-radius: 10px;
+            padding: 14px 18px;
+            min-width: 260px;
+            box-shadow: 0 10px 30px rgba(40, 35, 90, 0.12);
+            font-size: 13px;
+            color: #252538;
+            animation: toastIn 0.25s ease-out;
+        }
+
+        .toast.success {
+            border-left-color: #27945b;
+        }
+
+        .toast.error {
+            border-left-color: #c34d5a;
+        }
+
+        @keyframes toastIn {
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Адаптив */
+
+        @media (max-width: 700px) {
+            .app-container {
+                padding: 0 16px;
+            }
+
+            .transfer-meta {
+                grid-template-columns: 1fr;
+            }
+
+            .transfer-card-head {
+                flex-direction: column;
+            }
+
+            .reassign-form {
+                width: 100%;
+                flex-direction: column;
+                align-items: stretch;
+            }
+
+            .reassign-select,
+            .reassign-button {
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+
+        <header class="app-header">
+            <div class="logo">
+                <span class="logo-icon">AI</span>
+                <span>AI-Chat</span>
+            </div>
+
+            <div class="header-right">
+                <span class="role-badge">HR-директор</span>
+                <a href="/" class="header-link">← В приложение</a>
+            </div>
+        </header>
+
+        <main class="app-content">
+
+            <div class="page-heading">
+                <h1>Передача кандидатов</h1>
+                <p>
+                    Кандидаты, на сообщения которых рекрутер
+                    не отвечал более 5 дней. Назначьте
+                    нового рекрутера, чтобы не потерять кандидата.
+                </p>
+            </div>
+
+            <div id="transferList" class="transfer-list">
+                <div class="loading-state">
+                    Загрузка списка...
+                </div>
+            </div>
+
+        </main>
+
+        <footer class="app-footer">
+            AI-Chat · HR Communication Platform
+        </footer>
+
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+        "use strict";
+
+        // ========================================
+        // НАСТРОЙКИ API
+        // ========================================
+
+        const API_PENDING = "/api/hr-director/pending-candidates";
+        const API_RECRUITERS = "/api/hr-director/recruiters";
+        const API_REASSIGN = "/api/hr-director/reassign";
+
+        // ========================================
+        // ЭЛЕМЕНТЫ
+        // ========================================
+
+        const transferList = document.getElementById("transferList");
+        const toastContainer = document.getElementById("toastContainer");
+
+        // ========================================
+        // СОСТОЯНИЕ
+        // ========================================
+
+        const state = {
+            pending: [],
+            recruiters: []
+        };
+
+        // ========================================
+        // ВСПОМОГАТЕЛЬНОЕ
+        // ========================================
+
+        function escapeHTML(value) {
+            return String(value ?? "").replace(/[&<>"']/g, char => ({
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#039;"
+            })[char]);
+        }
+
+        function formatDate(value) {
+            if (!value) return "—";
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return "—";
+            return date.toLocaleString("ru-RU", {
+                day: "2-digit",
+                month: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit"
+            });
+        }
+
+        function daysSince(value) {
+            if (!value) return null;
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) return null;
+            const diffMs = Date.now() - date.getTime();
+            return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+        }
+
+        function showToast(text, type = "success") {
+            const toast = document.createElement("div");
+            toast.className = `toast ${type}`;
+            toast.textContent = text;
+            toastContainer.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = "0";
+                toast.style.transition = "opacity 0.3s";
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // ========================================
+        // ЗАГРУЗКА ДАННЫХ
+        // ========================================
+
+        async function loadData() {
+            transferList.innerHTML = `
+                <div class="loading-state">
+                    Загрузка списка...
+                </div>
+            `;
+
+            try {
+                const [pendingRes, recruitersRes] = await Promise.all([
+                    fetch(API_PENDING),
+                    fetch(API_RECRUITERS)
+                ]);
+
+                if (!pendingRes.ok) {
+                    throw new Error(
+                        `Ошибка загрузки кандидатов: ${pendingRes.status}`
+                    );
+                }
+                if (!recruitersRes.ok) {
+                    throw new Error(
+                        `Ошибка загрузки рекрутеров: ${recruitersRes.status}`
+                    );
+                }
+
+                const pendingData = await pendingRes.json();
+                const recruitersData = await recruitersRes.json();
+
+                state.pending =
+                    pendingData.items ||
+                    pendingData.candidates ||
+                    pendingData.pending ||
+                    [];
+
+                state.recruiters =
+                    recruitersData.recruiters ||
+                    recruitersData.items ||
+                    [];
+
+                renderList();
+
+            } catch (error) {
+                console.error("Ошибка загрузки:", error);
+                transferList.innerHTML = `
+                    <div class="error-state">
+                        Не удалось загрузить данные.<br>
+                        ${escapeHTML(error.message)}
+                    </div>
+                `;
+            }
+        }
+
+        // ========================================
+        // ОТОБРАЖЕНИЕ
+        // ========================================
+
+        function renderList() {
+            if (!state.pending.length) {
+                transferList.innerHTML = `
+                    <div class="empty-state">
+                        Нет кандидатов, требующих передачи —
+                        все рекрутеры отвечают вовремя 🎉
+                    </div>
+                `;
+                return;
+            }
+
+            transferList.innerHTML = state.pending
+                .map((item, index) => renderCard(item, index))
+                .join("");
+
+            // Привязываем обработчики
+            transferList
+                .querySelectorAll(".reassign-button")
+                .forEach(btn => {
+                    btn.addEventListener("click", () => {
+                        const index = Number(btn.dataset.index);
+                        handleReassign(index, btn);
+                    });
+                });
+        }
+
+        function renderCard(item, index) {
+            const candidate =
+                item.candidate || item;
+            const recruiter =
+                item.recruiter || item.current_recruiter || {};
+            const lastActivity =
+                item.last_activity_at ||
+                item.last_message_at ||
+                candidate.last_message_at;
+
+            const days = daysSince(lastActivity);
+            const waitLabel =
+                days !== null
+                    ? `Не отвечает ${days} дн.`
+                    : "Не отвечает > 5 дней";
+
+            const waitClass =
+                days !== null && days >= 7 ? "" : "warning";
+
+            // Ссылка на историю переписки.
+            // Если у вас в основном приложении чат открывается
+            // по URL вида /chat/{candidate_id} — используйте его.
+            // Иначе — откройте приложение и передайте id:
+            const historyHref =
+                item.history_url ||
+                item.chat_url ||
+                `/?candidate=${encodeURIComponent(candidate.id)}`;
+
+            // Опции нового рекрутера — исключаем текущего
+            const currentRecruiterId =
+                recruiter.id ?? item.recruiter_id ?? null;
+
+            const optionsHTML = state.recruiters
+                .filter(r => r.id !== currentRecruiterId)
+                .map(r => `
+                    <option value="${r.id}">
+                        ${escapeHTML(r.name || r.username || `Рекрутер #${r.id}`)}
+                    </option>
+                `)
+                .join("");
+
+            const noOptions = !optionsHTML;
+
+            return `
+                <div class="transfer-card" data-index="${index}">
+                    <div class="transfer-card-head">
+                        <div>
+                            <div class="transfer-candidate-name">
+                                ${escapeHTML(candidate.name || "Без имени")}
+                            </div>
+                            <div class="transfer-vacancy">
+                                ${escapeHTML(
+                                    item.vacancy_title ||
+                                    candidate.vacancy_title ||
+                                    "Вакансия не указана"
+                                )}
+                            </div>
+                        </div>
+                        <span class="transfer-wait-badge ${waitClass}">
+                            ${escapeHTML(waitLabel)}
+                        </span>
+                    </div>
+
+                    <div class="transfer-meta">
+                        <div class="transfer-meta-item">
+                            <span class="transfer-meta-label">
+                                Текущий рекрутер
+                            </span>
+                            <span class="transfer-meta-value recruiter">
+                                ${escapeHTML(
+                                    recruiter.name ||
+                                    recruiter.username ||
+                                    `Рекрутер #${currentRecruiterId ?? "—"}`
+                                )}
+                            </span>
+                        </div>
+                        <div class="transfer-meta-item">
+                            <span class="transfer-meta-label">
+                                Последняя активность
+                            </span>
+                            <span class="transfer-meta-value">
+                                ${escapeHTML(formatDate(lastActivity))}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="transfer-actions">
+                        <a class="history-link" href="${historyHref}">
+                            ↗ Открыть историю переписки
+                        </a>
+
+                        <div class="reassign-form">
+                            <select
+                                class="reassign-select"
+                                data-index="${index}"
+                                ${noOptions ? "disabled" : ""}
+                            >
+                                ${noOptions
+                                    ? `<option value="">Нет доступных рекрутеров</option>`
+                                    : `<option value="">Выберите рекрутера</option>${optionsHTML}`}
+                            </select>
+
+                            <button
+                                type="button"
+                                class="reassign-button"
+                                data-index="${index}"
+                                disabled
+                            >
+                                Назначить
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // ========================================
+        // ОБРАБОТКА СМЕНЫ ВЫБОРА (активирует кнопку)
+        // ========================================
+
+        transferList.addEventListener("change", (event) => {
+            const target = event.target;
+            if (!target.classList.contains("reassign-select")) return;
+
+            const index = target.dataset.index;
+            const button = transferList.querySelector(
+                `.reassign-button[data-index="${index}"]`
+            );
+            if (button) {
+                button.disabled = !target.value;
+            }
+        });
+
+        // ========================================
+        // НАЗНАЧЕНИЕ НОВОГО РЕКРУТЕРА
+        // ========================================
+
+        async function handleReassign(index, buttonEl) {
+            const card = transferList.querySelector(
+                `.transfer-card[data-index="${index}"]`
+            );
+            if (!card) return;
+
+            const select = card.querySelector(".reassign-select");
+            const newRecruiterId = Number(select.value);
+
+            if (!newRecruiterId) {
+                showToast("Выберите рекрутера", "error");
+                return;
+            }
+
+            const item = state.pending[index];
+            const candidate =
+                item.candidate || item;
+            const candidateId = candidate.id;
+
+            if (!candidateId) {
+                showToast("Не удалось определить кандидата", "error");
+                return;
+            }
+
+            buttonEl.disabled = true;
+            buttonEl.textContent = "Назначение...";
+
+            try {
+                const response = await fetch(API_REASSIGN, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        candidate_id: candidateId,
+                        new_recruiter_id: newRecruiterId
+                    })
+                });
+
+                const data = await response.json().catch(() => ({}));
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.detail ||
+                        data.message ||
+                        `Ошибка сервера: ${response.status}`
+                    );
+                }
+
+                showToast(
+                    `Кандидат «${candidate.name || candidateId}» передан новому рекрутеру`,
+                    "success"
+                );
+
+                // Убираем карточку из списка
+                state.pending.splice(index, 1);
+                renderList();
+
+            } catch (error) {
+                console.error("Ошибка назначения:", error);
+                showToast(
+                    error.message || "Не удалось назначить рекрутера",
+                    "error"
+                );
+                buttonEl.disabled = false;
+                buttonEl.textContent = "Назначить";
+            }
+        }
+
+        // ========================================
+        // СТАРТ
+        // ========================================
+
+        loadData();
+    </script>
+
+</body>
+</html>
