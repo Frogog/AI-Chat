@@ -40,7 +40,9 @@ from database.repositories import (MessageRepository,
                                    CandidateRepository,
                                    VacancyRepository,
                                    CandidateStatusRepository,
-                                   VacancyCandidateRepository)
+                                   VacancyCandidateRepository,
+                                    VacancyStatusRepository
+                                   )
 from database.models import (Candidate,
                              Message,
                             CandidateChannel
@@ -1331,12 +1333,7 @@ async def update_candidate_status(
 @app.post("/api/candidates/{candidate_id}/generate-reply")
 async def generate_candidate_reply(candidate_id: int):
 
-    candidates = read_collection(
-        CANDIDATES_FILE,
-        "candidates",
-    )
-
-    candidate = find_candidate(candidates, candidate_id)
+    candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
         raise HTTPException(
@@ -1344,32 +1341,18 @@ async def generate_candidate_reply(candidate_id: int):
             detail="Кандидат не найден",
         )
 
-    vacancies = read_collection(
-        VACANCIES_FILE,
-        "vacancies",
+    # Вакансия теперь через VacancyCandidate (в Candidate нет vacancy_id)
+    vacancy = None
+    relations = await VacancyCandidateRepository.get_by_candidate(
+        candidate_id
     )
+    if relations:
+        vacancy = await VacancyRepository.get_by_id(
+            relations[0].vacancy_id
+        )
 
-    vacancy = next(
-        (
-            item
-            for item in vacancies
-            if item["id"] == candidate["vacancy_id"]
-        ),
-        None,
-    )
-
-    messages = read_collection(
-        MESSAGES_FILE,
-        "messages",
-    )
-
-    history = [
-        message
-        for message in messages
-        if message["candidate_id"] == candidate_id
-    ]
-
-    history.sort(key=lambda message: message["sent_at"])
+    # История переписки: get_by_candidate уже сортирует по sent_at
+    history = await MessageRepository.get_by_candidate(candidate_id)
 
     if not history:
         raise HTTPException(
@@ -1377,7 +1360,7 @@ async def generate_candidate_reply(candidate_id: int):
             detail="История переписки пуста",
         )
 
-    if history[-1]["sender"] != "candidate":
+    if history[-1].sender != "candidate":
         return {
             "status": "skipped",
             "reason": "Последнее сообщение отправлено HR",
@@ -1390,59 +1373,66 @@ async def generate_candidate_reply(candidate_id: int):
     for message in history[-MAX_HISTORY:]:
         role = (
             "assistant"
-            if message["sender"] == "hr"
+            if message.sender == "hr"
             else "user"
         )
 
         chat_history.append(
             f"{'HR' if role == 'assistant' else 'Кандидат'}: "
-            f"{message['content']}"
+            f"{message.content}"
         )
 
     vacancy_context = ""
 
     if vacancy:
-        vacancy_status = vacancy.get("status")
+        # Статус вакансии в модели — FK на vacancy_statuses.
+        # Подтягиваем имя через репозиторий статусов (метод get_by_id
+        # нужно добавить в VacancyStatusRepository, см. ниже).
+        vacancy_status = await VacancyStatusRepository.get_by_id(
+            vacancy.status_id
+        )
+        vacancy_status_name = (
+            vacancy_status.name if vacancy_status is not None else None
+        )
 
         status_description = {
-            "active": "ОТКРЫТА",
-            "closed": "ЗАКРЫТА",
-        }.get(vacancy_status, "НЕИЗВЕСТЕН")
+            "Активна": "ОТКРЫТА",
+            "Закрыта": "ЗАКРЫТА",
+        }.get(vacancy_status_name, "НЕИЗВЕСТЕН")
 
-        description = vacancy.get("description") or {}
-
+        # Описание вакансии: если description — JSON-поле (dict),
+        # используем как раньше. Если это отдельные колонки —
+        # собираем из атрибутов модели.
+        description =  {}
         if not isinstance(description, dict):
             description = {}
 
-        responsibilities = description.get("responsibilities") or []
-        requirements = description.get("requirements") or []
-        conditions = description.get("conditions") or []
+        responsibilities = vacancy.responsibilities
+        requirements = vacancy.requirements
+        conditions = vacancy.conditions
 
         def format_items(items):
-            if not isinstance(items, list):
-                return "Не указано"
-
-            items = [str(item).strip() for item in items if str(item).strip()]
-
-            return "\n".join(f"- {item}" for item in items) if items else "Не указано"
+            return (
+                items if items else "Не указано"
+            )
 
         vacancy_context = (
-            f"\nНазвание вакансии: {vacancy.get('title', 'Не указано')}"
+            f"\nНазвание вакансии: {vacancy.title or 'Не указано'}"
             f"\nСтатус вакансии: {status_description}"
-            f"\n\nОбязанности:\n{format_items(responsibilities)}"
+            f"\n\nОбязанности:\n{format_items(responsibilities) }"
             f"\n\nТребования:\n{format_items(requirements)}"
             f"\n\nУсловия:\n{format_items(conditions)}"
         )
 
     context = (
-        f"Имя кандидата: {candidate['name']}"
+        f"Имя кандидата: {candidate.name}"
         f"{vacancy_context}\n\n"
         "История переписки:\n"
         + "\n".join(chat_history)
         + "\n\nПодготовь один ответ кандидату, "
         "учитывая всю историю переписки."
     )
-
+    logger.info(context)
     try:
         result = generate_reviewed_reply(context)
 
@@ -1452,14 +1442,146 @@ async def generate_candidate_reply(candidate_id: int):
         }
 
     except Exception as error:
-        print(
-            f"[ERROR] Ошибка генерации ответа: {error}"
-        )
+        print(f"[ERROR] Ошибка генерации ответа: {error}")
 
         raise HTTPException(
             status_code=500,
             detail="Не удалось сгенерировать ответ Qwen",
         )
+
+#
+# @app.post("/api/candidates/{candidate_id}/generate-reply")
+# async def generate_candidate_reply(candidate_id: int):
+#
+#     candidates = read_collection(
+#         CANDIDATES_FILE,
+#         "candidates",
+#     )
+#
+#     candidate = find_candidate(candidates, candidate_id)
+#
+#     if candidate is None:
+#         raise HTTPException(
+#             status_code=404,
+#             detail="Кандидат не найден",
+#         )
+#
+#     vacancies = read_collection(
+#         VACANCIES_FILE,
+#         "vacancies",
+#     )
+#
+#     vacancy = next(
+#         (
+#             item
+#             for item in vacancies
+#             if item["id"] == candidate["vacancy_id"]
+#         ),
+#         None,
+#     )
+#
+#     messages = read_collection(
+#         MESSAGES_FILE,
+#         "messages",
+#     )
+#
+#     history = [
+#         message
+#         for message in messages
+#         if message["candidate_id"] == candidate_id
+#     ]
+#
+#     history.sort(key=lambda message: message["sent_at"])
+#
+#     if not history:
+#         raise HTTPException(
+#             status_code=400,
+#             detail="История переписки пуста",
+#         )
+#
+#     if history[-1]["sender"] != "candidate":
+#         return {
+#             "status": "skipped",
+#             "reason": "Последнее сообщение отправлено HR",
+#             "reply": None,
+#         }
+#
+#     # Формируем контекст всей доступной истории.
+#     chat_history = []
+#
+#     for message in history[-MAX_HISTORY:]:
+#         role = (
+#             "assistant"
+#             if message["sender"] == "hr"
+#             else "user"
+#         )
+#
+#         chat_history.append(
+#             f"{'HR' if role == 'assistant' else 'Кандидат'}: "
+#             f"{message['content']}"
+#         )
+#
+#     vacancy_context = ""
+#
+#     if vacancy:
+#         vacancy_status = vacancy.get("status")
+#
+#         status_description = {
+#             "active": "ОТКРЫТА",
+#             "closed": "ЗАКРЫТА",
+#         }.get(vacancy_status, "НЕИЗВЕСТЕН")
+#
+#         description = vacancy.get("description") or {}
+#
+#         if not isinstance(description, dict):
+#             description = {}
+#
+#         responsibilities = description.get("responsibilities") or []
+#         requirements = description.get("requirements") or []
+#         conditions = description.get("conditions") or []
+#
+#         def format_items(items):
+#             if not isinstance(items, list):
+#                 return "Не указано"
+#
+#             items = [str(item).strip() for item in items if str(item).strip()]
+#
+#             return "\n".join(f"- {item}" for item in items) if items else "Не указано"
+#
+#         vacancy_context = (
+#             f"\nНазвание вакансии: {vacancy.get('title', 'Не указано')}"
+#             f"\nСтатус вакансии: {status_description}"
+#             f"\n\nОбязанности:\n{format_items(responsibilities)}"
+#             f"\n\nТребования:\n{format_items(requirements)}"
+#             f"\n\nУсловия:\n{format_items(conditions)}"
+#         )
+#
+#     context = (
+#         f"Имя кандидата: {candidate['name']}"
+#         f"{vacancy_context}\n\n"
+#         "История переписки:\n"
+#         + "\n".join(chat_history)
+#         + "\n\nПодготовь один ответ кандидату, "
+#         "учитывая всю историю переписки."
+#     )
+#
+#     try:
+#         result = generate_reviewed_reply(context)
+#
+#         return {
+#             "status": "generated",
+#             "reply": result["reply"],
+#         }
+#
+#     except Exception as error:
+#         print(
+#             f"[ERROR] Ошибка генерации ответа: {error}"
+#         )
+#
+#         raise HTTPException(
+#             status_code=500,
+#             detail="Не удалось сгенерировать ответ Qwen",
+#         )
 
 # ============================================================
 # 12. СТАРЫЙ ТЕСТОВЫЙ ЧАТ С QWEN
