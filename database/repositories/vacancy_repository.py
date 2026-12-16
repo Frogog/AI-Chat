@@ -50,6 +50,24 @@ class VacancyRepository:
             return list(result.scalars().all())
 
     @staticmethod
+    async def get_candidates_by_hr(vacancy_id: int, user_id: int):
+        async with async_session() as session:
+            result = await session.execute(
+                select(Candidate)
+                .join(
+                    VacancyCandidate,
+                    VacancyCandidate.candidate_id == Candidate.id,
+                )
+                .where(VacancyCandidate.vacancy_id == vacancy_id,
+                       (Candidate.hr_user_id == user_id) | (Candidate.hr_user_id.is_(None)))
+                .order_by(Candidate.id)
+                .order_by(Candidate.id)
+            )
+
+            return list(result.scalars().all())
+
+
+    @staticmethod
     async def create(data: dict) -> Vacancy:
         async with async_session() as session:
             vacancy = Vacancy(**data)

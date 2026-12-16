@@ -911,7 +911,7 @@ function renderVacancies(vacancies) {
 
             <div class="vacancy-meta">
                 <span class="candidates-count">
-                    ${Number(vacancy.candidates_count) || 0} кандидатов
+                    Всего кандидатов: ${Number(vacancy.candidates_count) || 0} 
                 </span>
 
                 <span class="vacancy-status ${statusClass}">
@@ -992,8 +992,8 @@ async function loadCandidates(vacancyId) {
     `;
 
     try {
-        const response = await fetch(
-            `/api/vacancies/${encodeURIComponent(vacancyId)}/candidates`
+        const response = await apiFetch(
+            `/api/vacancies/${encodeURIComponent(vacancyId)}/candidates_hr`
         );
 
         console.log("2. HTTP статус:", response.status);
@@ -1034,7 +1034,7 @@ function renderCandidates(candidates) {
     if (!candidates.length) {
         candidatesList.innerHTML = `
             <div class="empty-state">
-                В этой вакансии пока нет кандидатов.
+                В этой вакансии нет ваших кандидатов.
             </div>
         `;
         return;
