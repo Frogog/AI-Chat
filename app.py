@@ -35,6 +35,7 @@ from core.dispatcher import Dispatcher
 from core.ws_manager import WSManager
 import asyncio
 from dotenv import load_dotenv
+from fastapi.security import HTTPAuthorizationCredentials
 
 from database.repositories import (MessageRepository,
                                    CandidateChannelRepository,
@@ -697,60 +698,69 @@ async def login_page():
 
 
 
-@app.websocket("/ws/candidates/{candidate_id}")
-async def candidate_websocket(
-    websocket: WebSocket,
-    candidate_id: int,
-):
-    candidate = await CandidateRepository.get_by_id(candidate_id)
 
-    if candidate is None:
-        await websocket.close(code=1008)
-        return
+@app.websocket("/ws")
+async def hr_websocket(websocket: WebSocket):
+    await websocket.accept()
 
-    await ws_manager.connect(candidate_id, websocket)
+    hr_user_id = None
 
     try:
+        # Ждём авторизацию не более 5 секунд.
+        try:
+            auth_data = await asyncio.wait_for(
+                websocket.receive_json(),
+                timeout=5,
+            )
+        except asyncio.TimeoutError:
+            await websocket.close(code=1008)
+            return
+
+        # Проверяем формат сообщения авторизации.
+        if (
+            not isinstance(auth_data, dict)
+            or auth_data.get("type") != "auth"
+            or not isinstance(auth_data.get("token"), str)
+        ):
+            await websocket.close(code=1008)
+            return
+
+        # Проверяем JWT существующей функцией авторизации.
+        try:
+            current_user = await get_current_user(
+                HTTPAuthorizationCredentials(
+                    scheme="Bearer",
+                    credentials=auth_data["token"],
+                )
+            )
+        except Exception:
+            await websocket.close(code=1008)
+            return
+
+        hr_user_id = current_user.id
+
+        # Регистрируем подключение HR.
+        await ws_manager.connect(hr_user_id, websocket)
+
+        await websocket.send_json({
+            "type": "auth_ok",
+        })
+
+        # Поддерживаем соединение и отвечаем на ping.
         while True:
-            # Поддерживаем соединение открытым.
-            # Клиент может отправлять служебные сообщения.
-            await websocket.receive_text()
+            data = await websocket.receive_json()
+
+            if isinstance(data, dict) and data.get("type") == "ping":
+                await websocket.send_json({
+                    "type": "pong",
+                })
 
     except WebSocketDisconnect:
         pass
 
     finally:
-        await ws_manager.disconnect(candidate_id, websocket)
-
-# @app.websocket("/ws/candidates/{candidate_id}")
-# async def candidate_websocket(
-#     websocket: WebSocket,
-#     candidate_id: int,
-# ):
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     if candidate is None:
-#         await websocket.close(code=1008)
-#         return
-#
-#     await ws_manager.connect(candidate_id, websocket)
-#
-#     try:
-#         while True:
-#             # Поддерживаем соединение открытым.
-#             # Клиент может отправлять служебные сообщения.
-#             await websocket.receive_text()
-#
-#     except WebSocketDisconnect:
-#         pass
-#
-#     finally:
-#         await ws_manager.disconnect(candidate_id, websocket)
+        if hr_user_id is not None:
+            await ws_manager.disconnect(hr_user_id, websocket)
 
 @app.get("/")
 async def index():

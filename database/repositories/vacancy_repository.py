@@ -35,7 +35,7 @@ class VacancyRepository:
             return await session.get(Vacancy, vacancy_id)
 
     @staticmethod
-    async def get_candidates(vacancy_id: int):
+    async def get_candidates(vacancy_id: int, hr_user_id: int):
         async with async_session() as session:
             result = await session.execute(
                 select(Candidate)
@@ -43,7 +43,10 @@ class VacancyRepository:
                     VacancyCandidate,
                     VacancyCandidate.candidate_id == Candidate.id,
                 )
-                .where(VacancyCandidate.vacancy_id == vacancy_id)
+                .where(
+                    VacancyCandidate.vacancy_id == vacancy_id,
+                    Candidate.hr_user_id == hr_user_id,
+                )
                 .order_by(Candidate.id)
             )
 
