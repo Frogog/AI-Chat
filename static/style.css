@@ -1587,4 +1587,106 @@ button {
     border-color: #bdb0ff;
 }
 
+/* Контейнер истории статусов (если ещё не задан) */
+.candidate-history {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
 
+/* Строка истории */
+.candidate-history-row {
+    display: flex;
+    align-items: flex-start;       /* вместо center — при многострочном тексте время остаётся сверху */
+    justify-content: space-between;
+    gap: 16px;
+    padding: 5px 7px;
+    background: #f8fafc;
+    /*border: 1px solid #e5e7eb;*/
+    border-radius: 8px;
+    transition: background-color 0.15s ease, border-color 0.15s ease,
+        box-shadow 0.15s ease;
+}
+
+.candidate-history-time {
+    font-size: 13px;
+    color: #64748b;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+/* Название статуса — «пилюля» */
+.candidate-history-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 0px 5px 10px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: #1e40af;
+    font-weight: 600;
+
+    border-radius: 12px;
+
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+
+    max-width: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.candidate-info-empty {
+    padding: 14px;
+    text-align: center;
+    font-size: 13px;
+    color: #94a3b8;
+    background: #f8fafc;
+    border: 1px dashed #e5e7eb;
+    border-radius: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .candidate-history-row {
+        background: #1e293b;
+        border-color: #334155;
+    }
+
+    .candidate-history-row:hover {
+        background: #263449;
+        border-color: #475569;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+    }
+
+    .candidate-history-status {
+        color: #bfdbfe;
+        background: #1e3a8a;
+    }
+
+    .candidate-history-time {
+        color: #94a3b8;
+    }
+
+    .candidate-info-empty {
+        background: #1e293b;
+        border-color: #334155;
+        color: #64748b;
+    }
+}
+
+@media (max-width: 480px) {
+    .candidate-history-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 10px 12px;
+    }
+
+    .candidate-history-status {
+        max-width: 100%;
+    }
+}

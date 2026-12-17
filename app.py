@@ -46,6 +46,7 @@ from database.repositories import (MessageRepository,
                                    VacancyCandidateRepository,
                                    VacancyStatusRepository,
                                    CandidateReplyDraftRepository,
+                                   CandidateStatusHistoryRepository
                                    )
 from database.models import (Candidate,
                              Message,
@@ -1108,6 +1109,13 @@ async def create_candidate_from_inbox(
         chat_id=body.chat_id,
     )
 
+    await CandidateStatusHistoryRepository.add(
+        candidate_id=candidate.id,
+        status_id=status.id,
+        time=datetime.now(timezone.utc),
+    )
+
+
     return {
         "status": "created",
         "candidate_id": candidate.id,
@@ -1304,6 +1312,9 @@ async def update_candidate_status(
             detail="Кандидат не найден",
         )
 
+
+    status_id = body.status
+    # return {"body.status": status_id}
     # 2. Находим статус по имени (если body.status — строка)
     status = await CandidateStatusRepository.get_by_id(body.status)
     if status is None:
@@ -1311,6 +1322,7 @@ async def update_candidate_status(
             status_code=404,
             detail=f"Статус '{body.status}' не найден",
         )
+    return {"candidate_id": candidate_id, "status_id": status}
 
     # 3. Обновляем
     updated = await CandidateRepository.update(
@@ -1318,6 +1330,12 @@ async def update_candidate_status(
         {"status_id": status.id},
     )
 
+    statuses = await CandidateStatusHistoryRepository.add(
+        candidate_id=candidate_id,
+        status_id=status.id,
+        time=datetime.now(timezone.utc))
+
+    return statuses
     return {
         "status": "updated",
         "candidate": serialize_candidate(updated),

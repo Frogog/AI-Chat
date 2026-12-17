@@ -8,3 +8,4 @@ from database.repositories.vacancy_candidate_repository import VacancyCandidateR
 from database.repositories.candidate_channel_repository import CandidateChannelRepository
 from database.repositories.message_repository import MessageRepository
 from database.repositories.candidate_reply_draft import CandidateReplyDraftRepository
+from database.repositories.candidate_status_history_repository import CandidateStatusHistoryRepository

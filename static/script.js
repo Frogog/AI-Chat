@@ -2192,6 +2192,59 @@ async function renderCandidateInfo(candidate) {
               .join("")
         : `<div class="candidate-info-empty">Соцсети не привязаны</div>`;
 
+    let statusHistory = []
+    try {
+        const response = await fetch(
+            `/api/candidate-statuses/history/${encodeURIComponent(candidate.id)}`
+        );
+
+        if (response.ok) {
+            const data = await response.json();
+            console.log("История статусов")
+            console.log(statusHistory)
+            statusHistory = data
+        }
+    } catch (error) {
+        console.warn(
+            "[CandidateInfo] Не удалось загрузить историю статусов:",
+            error
+        );
+    }
+
+    const historyHTML = statusHistory.length
+? statusHistory
+      .map(item => {
+          const status = candidateStatuses.find(
+              s => s.id === item.status_id
+          );
+          const statusName = status?.name || item.status_id;
+
+          return `
+              <div class="candidate-history-row">
+                  <span class="candidate-history-status">
+                      ${escapeHTML(String(statusName))}
+                  </span>
+                  <span class="candidate-history-time"
+                        title="${escapeHTML(item.time || "")}">
+                      ${escapeHTML(
+    item.time
+        ? new Date(item.time).toLocaleString("ru-RU", {
+              day: "2-digit",
+              month: "2-digit",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+          })
+        : "—"
+)}
+                  </span>
+              </div>
+          `;
+      })
+      .join("")
+: `<div class="candidate-info-empty">История статусов отсутствует</div>`;
+
+
     panel.innerHTML = `
         <div class="candidate-info-header">
             <div class="candidate-info-name">
@@ -2223,6 +2276,13 @@ async function renderCandidateInfo(candidate) {
             <h3>Соцсети</h3>
             <div class="candidate-socials">
                 ${socialsHTML}
+            </div>
+        </div>
+        
+        <div class="candidate-info-section">
+            <h3>История измененеия статусов</h3>
+            <div class="candidate-socials">
+                ${historyHTML}
             </div>
         </div>
     `;

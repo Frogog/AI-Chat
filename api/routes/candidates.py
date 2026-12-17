@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, status
+from datetime import datetime, timezone
 
-from database.repositories import VacancyRepository
+from database.repositories import VacancyRepository, CandidateStatusHistoryRepository
 from database.repositories import CandidateRepository
 from api.schemas.candidate import (
     CandidateCreate,
@@ -53,6 +54,11 @@ async def update_candidate(candidate_id: int, body: CandidateUpdate):
             status_code=404,
             detail="Кандидат не найден",
         )
+    if body.status_id is not None:
+        statuses = await CandidateStatusHistoryRepository.add(
+            candidate_id=candidate_id,
+            status_id=body.status_id,
+            time=datetime.now(timezone.utc))
 
     return candidate
 
