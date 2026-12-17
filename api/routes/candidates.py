@@ -68,3 +68,4 @@ async def delete_candidate(candidate_id: int):
         )
 
     return {"message": "Кандидат удалён"}
+

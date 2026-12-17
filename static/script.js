@@ -38,8 +38,12 @@ const state = {
     selectedInboxIndex: null
 };
 
-let candidateSocket = null;
+let hrSocket = null;
 let messagesLoadedForCandidateId = null;
+
+let wsReconnectTimer = null;
+let wsReconnectDelay = 1000;
+let wsHeartbeatTimer = null;
 
 // ========================================
 // 2. ЭЛЕМЕНТЫ ИНТЕРФЕЙСА
@@ -171,82 +175,215 @@ function showScreen(screen) {
 }
 
 // ========================================
-// WEBSOCKET: СООБЩЕНИЯ КАНДИДАТА
+// WEBSOCKET: ПОСТОЯННОЕ СОЕДИНЕНИЕ HR
 // ========================================
 
-function closeCandidateSocket() {
-    if (candidateSocket) {
-        candidateSocket.onclose = null;
-        candidateSocket.close();
-        candidateSocket = null;
+function stopHRSocket() {
+    clearTimeout(wsReconnectTimer);
+    clearInterval(wsHeartbeatTimer);
+
+    wsReconnectTimer = null;
+    wsHeartbeatTimer = null;
+
+    if (hrSocket) {
+        const socket = hrSocket;
+        hrSocket = null;
+
+        socket.onclose = null;
+        socket.close();
     }
 }
 
-function connectCandidateSocket(candidateId) {
-    closeCandidateSocket();
+
+function scheduleHRReconnect() {
+    if (wsReconnectTimer !== null) {
+        return;
+    }
+
+    const delay = wsReconnectDelay;
+
+    wsReconnectDelay = Math.min(
+        wsReconnectDelay * 2,
+        15000
+    );
+
+    wsReconnectTimer = setTimeout(() => {
+        wsReconnectTimer = null;
+        connectHRSocket();
+    }, delay);
+}
+
+
+function connectHRSocket() {
+    if (
+        hrSocket &&
+        (
+            hrSocket.readyState === WebSocket.CONNECTING ||
+            hrSocket.readyState === WebSocket.OPEN
+        )
+    ) {
+        return;
+    }
+
+    const token = localStorage.getItem("auth_token");
+
+    if (!token) {
+        return;
+    }
 
     const protocol = window.location.protocol === "https:"
         ? "wss:"
         : "ws:";
 
-    const socketUrl =
-        `${protocol}//${window.location.host}` +
-        `/ws/candidates/${encodeURIComponent(candidateId)}`;
+    const socket = new WebSocket(
+        `${protocol}//${window.location.host}/ws`
+    );
 
-    const socket = new WebSocket(socketUrl);
-    candidateSocket = socket;
+    hrSocket = socket;
 
     socket.onopen = () => {
-        console.log("[WebSocket] Подключён к кандидату:", candidateId);
+        socket.send(JSON.stringify({
+            type: "auth",
+            token: token
+        }));
     };
 
     socket.onmessage = event => {
         try {
             const data = JSON.parse(event.data);
 
-            if (data.type !== "new_message" || !data.message) {
+            // Сервер подтвердил авторизацию.
+            if (data.type === "auth_ok") {
+                wsReconnectDelay = 1000;
+
+                clearInterval(wsHeartbeatTimer);
+
+                wsHeartbeatTimer = setInterval(() => {
+                    if (socket.readyState === WebSocket.OPEN) {
+                        socket.send(JSON.stringify({
+                            type: "ping"
+                        }));
+                    }
+                }, 25000);
+
+                // Восстанавливаем данные после подключения.
+                updateInboxCount();
+
+                if (inboxScreen.classList.contains("active")) {
+                    loadInbox();
+                }
+
+                if (
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate
+                ) {
+                    loadMessages(state.selectedCandidate.id);
+                }
+
+                console.log("[WebSocket] HR подключён.");
+
                 return;
             }
 
-            const message = data.message;
-
-            if (
-                !state.selectedCandidate ||
-                state.selectedCandidate.id !== candidateId
-            ) {
+            if (data.type === "pong") {
                 return;
             }
 
-            // Не добавляем сообщение повторно.
-            const alreadyExists = state.messages.some(
-                item => String(item.id) === String(message.id)
-            );
+            // Новое сообщение кандидата.
+            if (data.type === "new_message" && data.message) {
+                const message = data.message;
+                const candidateId = message.candidate_id;
 
-            if (alreadyExists) {
+                if (
+                    !chatScreen.classList.contains("active") ||
+                    !state.selectedCandidate ||
+                    String(state.selectedCandidate.id) !== String(candidateId)
+                ) {
+                    return;
+                }
+
+                const alreadyExists = state.messages.some(
+                    item => String(item.id) === String(message.id)
+                );
+
+                if (alreadyExists) {
+                    return;
+                }
+
+                state.messages.push(message);
+
+                // Если история ещё загружается,
+                // loadMessages объединит её с этим сообщением.
+                if (
+                    String(messagesLoadedForCandidateId) !==
+                    String(candidateId)
+                ) {
+                    return;
+                }
+
+                renderMessages(state.messages);
+
+                if (message.sender === "candidate") {
+                    generationRequestId++;
+                    setGenerating(false);
+                }
+
+                updateGenerateButtonState();
+
                 return;
             }
 
-            state.messages.push(message);
+            // Изменились входящие обращения.
+            if (data.type === "inbox_updated") {
+                updateInboxCount();
 
-            // Пока история загружается, просто сохраняем событие.
-            // После загрузки история объединится с ним.
-            if (messagesLoadedForCandidateId !== candidateId) {
+                if (inboxScreen.classList.contains("active")) {
+                    loadInbox();
+                }
+            }
+            // Qwen начал автоматическую генерацию.
+            if (data.type === "reply_generation_started") {
+                if (
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate &&
+                    String(state.selectedCandidate.id) === String(data.candidate_id)
+                ) {
+                    generationRequestId++;
+                    setGenerating(true);
+                }
+
                 return;
             }
 
-            renderMessages(state.messages);
+            // Qwen успешно завершил генерацию.
+            if (data.type === "new_reply_draft") {
+                if (
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate &&
+                    String(state.selectedCandidate.id) === String(data.candidate_id)
+                ) {
+                    messageInput.value = data.reply;
+                    setGenerating(false);
+                }
 
-            // Новое сообщение отменяет актуальность предыдущей генерации.
-            if (message.sender === "candidate") {
-                generationRequestId++;
-                setGenerating(false);
+                return;
             }
 
-            updateGenerateButtonState();
+            // Ошибка автоматической генерации.
+            if (data.type === "reply_generation_failed") {
+                if (
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate &&
+                    String(state.selectedCandidate.id) === String(data.candidate_id)
+                ) {
+                    setGenerating(false);
+                }
 
+                return;
+            }
         } catch (error) {
             console.error(
-                "[WebSocket] Ошибка обработки сообщения:",
+                "[WebSocket] Ошибка обработки события:",
                 error
             );
         }
@@ -254,14 +391,20 @@ function connectCandidateSocket(candidateId) {
 
     socket.onerror = error => {
         console.error("[WebSocket] Ошибка соединения:", error);
+        socket.close();
     };
 
     socket.onclose = () => {
-        if (candidateSocket === socket) {
-            candidateSocket = null;
+        if (hrSocket === socket) {
+            hrSocket = null;
         }
 
-        console.log("[WebSocket] Соединение закрыто:", candidateId);
+        clearInterval(wsHeartbeatTimer);
+        wsHeartbeatTimer = null;
+
+        console.log("[WebSocket] Соединение закрыто.");
+
+        scheduleHRReconnect();
     };
 }
 
@@ -1088,7 +1231,6 @@ function renderCandidates(candidates) {
 
 
 async function openCandidate(candidate) {
-    closeCandidateSocket();
 
     messagesLoadedForCandidateId = null;
     state.messages = [];
@@ -1124,11 +1266,44 @@ async function openCandidate(candidate) {
 
     showScreen(chatScreen);
 
-    // Подключаемся к сообщениям выбранного кандидата.
-    connectCandidateSocket(candidate.id);
-
     await loadMessages(candidate.id);
+    await loadCandidateReplyDraft(candidate.id);
 }
+
+
+async function loadCandidateReplyDraft(candidateId) {
+    try {
+        const response = await apiFetch(
+        `/api/candidates/${encodeURIComponent(candidateId)}/reply-draft/`
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        // Проверяем, что всё ещё открыт тот же кандидат.
+        if (
+            !state.selectedCandidate ||
+            String(state.selectedCandidate.id) !== String(candidateId)
+        ) {
+            return;
+        }
+
+        if (data && data.content) {
+            messageInput.value = data.content;
+            console.log("[Qwen] Черновик загружен.");
+        }
+
+    } catch (error) {
+        console.error("[Qwen] Ошибка загрузки черновика:", error);
+    }
+}
+
+
 
 // ========================================
 // ИЗМЕНЕНИЕ СТАТУСА КАНДИДАТА
@@ -1304,7 +1479,7 @@ async function generateCandidateReply(candidateId) {
     setGenerating(true);
 
     try {
-        const response = await fetch(
+        const response = await apiFetch(
             `/api/candidates/${encodeURIComponent(candidateId)}/generate-reply`,
             {
                 method: "POST",
@@ -1479,7 +1654,24 @@ async function sendMessage() {
 
         // Очищаем поле только после успешного сохранения
         messageInput.value = "";
+        // Удаляем черновик после успешной отправки сообщения.
+        try {
+            const draftResponse = await apiFetch(
+                `/api/candidates/${encodeURIComponent(candidateId)}/reply-draft/`,
+                {
+                    method: "DELETE"
+                }
+            );
 
+            if (!draftResponse.ok) {
+                console.error(
+                    "[Draft] Не удалось удалить черновик:",
+                    draftResponse.status
+                );
+            }
+        } catch (error) {
+            console.error("[Draft] Ошибка удаления черновика:", error);
+        }
     } catch (error) {
         console.error("Ошибка отправки сообщения:", error);
 
@@ -1535,7 +1727,7 @@ chatCandidateStatus.addEventListener(
 // ========================================
 
 logoutBtn.addEventListener("click", () => {
-    closeCandidateSocket();
+    stopHRSocket();
 
     localStorage.removeItem("auth_token");
     localStorage.removeItem("auth_user");
@@ -1548,15 +1740,49 @@ logoutBtn.addEventListener("click", () => {
 // ========================================
 
 backToVacancies.addEventListener("click", () => {
-    closeCandidateSocket();
     messagesLoadedForCandidateId = null;
     showScreen(vacanciesScreen);
 });
 
-backToCandidates.addEventListener("click", () => {
-    closeCandidateSocket();
-    messagesLoadedForCandidateId = null;
-    showScreen(candidatesScreen);
+backToCandidates.addEventListener("click", async () => {
+    if (!state.selectedCandidate) {
+        showScreen(candidatesScreen);
+        return;
+    }
+
+    const candidateId = state.selectedCandidate.id;
+    const content = messageInput.value.trim();
+
+    try {
+        const response = await apiFetch(
+            `/api/candidates/${encodeURIComponent(candidateId)}/reply-draft/`,
+            {
+                method: content ? "PUT" : "DELETE",
+                headers: content
+                    ? { "Content-Type": "application/json" }
+                    : {},
+                ...(content
+                    ? {
+                        body: JSON.stringify({ content: content })
+                    }
+                    : {})
+            }
+        );
+
+        if (!response.ok) {
+            const data = await response.json();
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        messagesLoadedForCandidateId = null;
+        showScreen(candidatesScreen);
+
+    } catch (error) {
+        console.error("[Draft] Ошибка сохранения:", error);
+        alert("Не удалось сохранить черновик: " + error.message);
+    }
 });
 
 generateReplyBtn.addEventListener("click", () => {
@@ -1570,7 +1796,6 @@ generateReplyBtn.addEventListener("click", () => {
 // ========================================
 
 openInboxBtn.addEventListener("click", async () => {
-    closeCandidateSocket();
     messagesLoadedForCandidateId = null;
 
     showScreen(inboxScreen);
@@ -1697,6 +1922,8 @@ async function initApp() {
         loadVacancies(),
         updateInboxCount()
     ]);
+
+    connectHRSocket();
 
 
     if (Number(currentUser.role_id == HR_DIRECTOR_ROLE_ID)) {

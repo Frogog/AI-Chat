@@ -3,6 +3,7 @@
 import os
 
 import logging
+import threading
 
 from adapters.vk import VKAdapter
 from adapters.telegram import TelegramAdapter
@@ -35,6 +36,7 @@ from core.dispatcher import Dispatcher
 from core.ws_manager import WSManager
 import asyncio
 from dotenv import load_dotenv
+from fastapi.security import HTTPAuthorizationCredentials
 
 from database.repositories import (MessageRepository,
                                    CandidateChannelRepository,
@@ -42,7 +44,8 @@ from database.repositories import (MessageRepository,
                                    VacancyRepository,
                                    CandidateStatusRepository,
                                    VacancyCandidateRepository,
-                                    VacancyStatusRepository
+                                   VacancyStatusRepository,
+                                   CandidateReplyDraftRepository,
                                    )
 from database.models import (Candidate,
                              Message,
@@ -317,6 +320,8 @@ def load_model():
 ensure_model()
 LLM = load_model()
 
+LLM_LOCK = threading.Lock()
+
 def call_qwen(messages, temperature=0.3, max_tokens=700):
     """Выполняет один запрос к локальной Qwen."""
 
@@ -517,6 +522,12 @@ def generate_reviewed_reply(context):
         "iterations": MAX_REVIEW_ITERATIONS,
     }
 
+def generate_reviewed_reply_locked(context):
+    """Выполняет генерацию под общей блокировкой модели."""
+
+    with LLM_LOCK:
+        return generate_reviewed_reply(context)
+
 # ============================================================
 # 4. СТАРАЯ ИСТОРИЯ ЧАТА ДЛЯ ТЕСТИРОВАНИЯ QWEN
 # ============================================================
@@ -664,7 +675,9 @@ from api.routes import (
     candidates,
     candidate_channels,
     messages,
-    auth, hr_director
+    auth,
+    hr_director,
+    candidate_reply_draft
 )
 
 app = FastAPI(
@@ -680,6 +693,7 @@ app.include_router(vacancies.router)
 app.include_router(candidates.router)
 app.include_router(candidate_channels.router)
 app.include_router(auth.router)
+app.include_router(candidate_reply_draft.router)
 #app.include_router(messages.router)
 
 app.include_router(hr_director.router)
@@ -697,60 +711,69 @@ async def login_page():
 
 
 
-@app.websocket("/ws/candidates/{candidate_id}")
-async def candidate_websocket(
-    websocket: WebSocket,
-    candidate_id: int,
-):
-    candidate = await CandidateRepository.get_by_id(candidate_id)
 
-    if candidate is None:
-        await websocket.close(code=1008)
-        return
+@app.websocket("/ws")
+async def hr_websocket(websocket: WebSocket):
+    await websocket.accept()
 
-    await ws_manager.connect(candidate_id, websocket)
+    hr_user_id = None
 
     try:
+        # Ждём авторизацию не более 5 секунд.
+        try:
+            auth_data = await asyncio.wait_for(
+                websocket.receive_json(),
+                timeout=5,
+            )
+        except asyncio.TimeoutError:
+            await websocket.close(code=1008)
+            return
+
+        # Проверяем формат сообщения авторизации.
+        if (
+            not isinstance(auth_data, dict)
+            or auth_data.get("type") != "auth"
+            or not isinstance(auth_data.get("token"), str)
+        ):
+            await websocket.close(code=1008)
+            return
+
+        # Проверяем JWT существующей функцией авторизации.
+        try:
+            current_user = await get_current_user(
+                HTTPAuthorizationCredentials(
+                    scheme="Bearer",
+                    credentials=auth_data["token"],
+                )
+            )
+        except Exception:
+            await websocket.close(code=1008)
+            return
+
+        hr_user_id = current_user.id
+
+        # Регистрируем подключение HR.
+        await ws_manager.connect(hr_user_id, websocket)
+
+        await websocket.send_json({
+            "type": "auth_ok",
+        })
+
+        # Поддерживаем соединение и отвечаем на ping.
         while True:
-            # Поддерживаем соединение открытым.
-            # Клиент может отправлять служебные сообщения.
-            await websocket.receive_text()
+            data = await websocket.receive_json()
+
+            if isinstance(data, dict) and data.get("type") == "ping":
+                await websocket.send_json({
+                    "type": "pong",
+                })
 
     except WebSocketDisconnect:
         pass
 
     finally:
-        await ws_manager.disconnect(candidate_id, websocket)
-
-# @app.websocket("/ws/candidates/{candidate_id}")
-# async def candidate_websocket(
-#     websocket: WebSocket,
-#     candidate_id: int,
-# ):
-#     candidates = read_collection(
-#         CANDIDATES_FILE,
-#         "candidates",
-#     )
-#
-#     candidate = find_candidate(candidates, candidate_id)
-#
-#     if candidate is None:
-#         await websocket.close(code=1008)
-#         return
-#
-#     await ws_manager.connect(candidate_id, websocket)
-#
-#     try:
-#         while True:
-#             # Поддерживаем соединение открытым.
-#             # Клиент может отправлять служебные сообщения.
-#             await websocket.receive_text()
-#
-#     except WebSocketDisconnect:
-#         pass
-#
-#     finally:
-#         await ws_manager.disconnect(candidate_id, websocket)
+        if hr_user_id is not None:
+            await ws_manager.disconnect(hr_user_id, websocket)
 
 @app.get("/")
 async def index():
@@ -1305,52 +1328,38 @@ async def update_candidate_status(
 # 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
 # ============================================================
 
-@app.post("/api/candidates/{candidate_id}/generate-reply")
-async def generate_candidate_reply(candidate_id: int):
+
+async def build_candidate_reply_context(candidate_id: int):
+    """Формирует контекст переписки кандидата для Qwen."""
 
     candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Кандидат не найден",
-        )
+        return None, None, None, "Кандидат не найден"
 
-    # Вакансия теперь через VacancyCandidate (в Candidate нет vacancy_id)
-    vacancy = None
     relations = await VacancyCandidateRepository.get_by_candidate(
         candidate_id
     )
-    if relations:
-        vacancy = await VacancyRepository.get_by_id(
-            relations[0].vacancy_id
-        )
 
-    # История переписки: get_by_candidate уже сортирует по sent_at
+    if not relations:
+        return None, None, None, "Кандидат не назначен на вакансию"
+
+    vacancy = await VacancyRepository.get_by_id(
+        relations[0].vacancy_id
+    )
+
     history = await MessageRepository.get_by_candidate(candidate_id)
 
     if not history:
-        raise HTTPException(
-            status_code=400,
-            detail="История переписки пуста",
-        )
+        return None, None, None, "История переписки пуста"
 
     if history[-1].sender != "candidate":
-        return {
-            "status": "skipped",
-            "reason": "Последнее сообщение отправлено HR",
-            "reply": None,
-        }
+        return None, None, None, "Последнее сообщение отправлено HR"
 
-    # Формируем контекст всей доступной истории.
     chat_history = []
 
     for message in history[-MAX_HISTORY:]:
-        role = (
-            "assistant"
-            if message.sender == "hr"
-            else "user"
-        )
+        role = "assistant" if message.sender == "hr" else "user"
 
         chat_history.append(
             f"{'HR' if role == 'assistant' else 'Кандидат'}: "
@@ -1360,12 +1369,10 @@ async def generate_candidate_reply(candidate_id: int):
     vacancy_context = ""
 
     if vacancy:
-        # Статус вакансии в модели — FK на vacancy_statuses.
-        # Подтягиваем имя через репозиторий статусов (метод get_by_id
-        # нужно добавить в VacancyStatusRepository, см. ниже).
         vacancy_status = await VacancyStatusRepository.get_by_id(
             vacancy.status_id
         )
+
         vacancy_status_name = (
             vacancy_status.name if vacancy_status is not None else None
         )
@@ -1375,28 +1382,15 @@ async def generate_candidate_reply(candidate_id: int):
             "Закрыта": "ЗАКРЫТА",
         }.get(vacancy_status_name, "НЕИЗВЕСТЕН")
 
-        # Описание вакансии: если description — JSON-поле (dict),
-        # используем как раньше. Если это отдельные колонки —
-        # собираем из атрибутов модели.
-        description =  {}
-        if not isinstance(description, dict):
-            description = {}
-
-        responsibilities = vacancy.responsibilities
-        requirements = vacancy.requirements
-        conditions = vacancy.conditions
-
         def format_items(items):
-            return (
-                items if items else "Не указано"
-            )
+            return items if items else "Не указано"
 
         vacancy_context = (
             f"\nНазвание вакансии: {vacancy.title or 'Не указано'}"
             f"\nСтатус вакансии: {status_description}"
-            f"\n\nОбязанности:\n{format_items(responsibilities) }"
-            f"\n\nТребования:\n{format_items(requirements)}"
-            f"\n\nУсловия:\n{format_items(conditions)}"
+            f"\n\nОбязанности:\n{format_items(vacancy.responsibilities)}"
+            f"\n\nТребования:\n{format_items(vacancy.requirements)}"
+            f"\n\nУсловия:\n{format_items(vacancy.conditions)}"
         )
 
     context = (
@@ -1407,9 +1401,59 @@ async def generate_candidate_reply(candidate_id: int):
         + "\n\nПодготовь один ответ кандидату, "
         "учитывая всю историю переписки."
     )
+
+    return candidate, history, context, None
+
+
+@app.post("/api/candidates/{candidate_id}/generate-reply")
+async def generate_candidate_reply(
+    candidate_id: int,
+    user: CurrentUser = Depends(get_current_user),
+):
+
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    if candidate.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к этому кандидату",
+        )
+
+    # Вакансия теперь через VacancyCandidate (в Candidate нет vacancy_id)
+
+    candidate, history, context, error = (
+        await build_candidate_reply_context(candidate_id)
+    )
+
+    if error == "Кандидат не найден":
+        raise HTTPException(status_code=404, detail=error)
+
+    if error:
+        if error == "Последнее сообщение отправлено HR":
+            return {
+                "status": "skipped",
+                "reason": error,
+                "reply": None,
+            }
+
+        raise HTTPException(status_code=400, detail=error)
+
     logger.info(context)
     try:
-        result = generate_reviewed_reply(context)
+
+        result = generate_reviewed_reply_locked(context)
+
+        await CandidateReplyDraftRepository.save(
+            candidate_id=candidate_id,
+            hr_user_id=user.id,
+            content=result["reply"],
+        )
 
         return {
             "status": "generated",
@@ -1423,6 +1467,172 @@ async def generate_candidate_reply(candidate_id: int):
             status_code=500,
             detail="Не удалось сгенерировать ответ Qwen",
         )
+
+
+async def generate_candidate_reply_auto(candidate_id: int):
+    """Автоматически генерирует и сохраняет ответ кандидату."""
+
+    candidate, history, context, error = (
+        await build_candidate_reply_context(candidate_id)
+    )
+
+    if error:
+        logger.info(
+            "Автогенерация пропущена: candidate_id=%s, причина=%s",
+            candidate_id,
+            error,
+        )
+        return
+
+    hr_user_id = candidate.hr_user_id
+
+    if hr_user_id is None:
+        return
+
+    # Уведомляем HR о начале генерации.
+    await ws_manager.send_to_hr(
+        hr_user_id,
+        {
+            "type": "reply_generation_started",
+            "candidate_id": candidate_id,
+        },
+    )
+
+    try:
+        result = await asyncio.to_thread(
+            generate_reviewed_reply_locked,
+            context,
+        )
+
+        # Повторно проверяем историю: пока Qwen работал,
+        # кандидат мог прислать новое сообщение.
+        latest_history = await MessageRepository.get_by_candidate(
+            candidate_id
+        )
+
+        if (
+            not latest_history
+            or latest_history[-1].sender != "candidate"
+            or latest_history[-1].id != history[-1].id
+        ):
+            return
+
+        await CandidateReplyDraftRepository.save(
+            candidate_id=candidate_id,
+            hr_user_id=hr_user_id,
+            content=result["reply"],
+        )
+
+        await ws_manager.send_to_hr(
+            hr_user_id,
+            {
+                "type": "new_reply_draft",
+                "candidate_id": candidate_id,
+                "reply": result["reply"],
+            },
+        )
+
+    except Exception:
+        logger.exception(
+            "Ошибка автоматической генерации: candidate_id=%s",
+            candidate_id,
+        )
+
+        await ws_manager.send_to_hr(
+            hr_user_id,
+            {
+                "type": "reply_generation_failed",
+                "candidate_id": candidate_id,
+            },
+        )
+
+dispatcher.generate_reply_callback = generate_candidate_reply_auto
+
+@app.get("/api/candidates/{candidate_id}/reply-draft")
+async def get_candidate_reply_draft(
+    candidate_id: int,
+    user: CurrentUser = Depends(get_current_user),
+):
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    if candidate.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к черновику этого кандидата",
+        )
+
+    draft = await CandidateReplyDraftRepository.get_by_candidate(
+        candidate_id
+    )
+
+    if draft is None:
+        return {
+            "status": "empty",
+            "draft": None,
+        }
+
+    if draft.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к этому черновику",
+        )
+
+    return {
+        "status": "found",
+        "draft": {
+            "id": draft.id,
+            "content": draft.content,
+            "updated_at": draft.updated_at.isoformat(),
+        },
+    }
+
+
+@app.put("/api/candidates/{candidate_id}/reply-draft")
+async def save_candidate_reply_draft(
+    candidate_id: int,
+    body: dict,
+    user: CurrentUser = Depends(get_current_user),
+):
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    if candidate.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к черновику этого кандидата",
+        )
+
+    content = body.get("content", "").strip()
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="Текст черновика не может быть пустым",
+        )
+
+    draft = await CandidateReplyDraftRepository.save(
+        candidate_id=candidate_id,
+        hr_user_id=user.id,
+        content=content,
+    )
+
+    return {
+        "status": "saved",
+        "draft_id": draft.id,
+        "updated_at": draft.updated_at.isoformat(),
+    }
+
 
 # ============================================================
 # 12. СТАРЫЙ ТЕСТОВЫЙ ЧАТ С QWEN
