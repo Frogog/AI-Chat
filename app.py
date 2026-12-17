@@ -1319,6 +1319,83 @@ async def update_candidate_status(
 # 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
 # ============================================================
 
+
+async def build_candidate_reply_context(candidate_id: int):
+    """Формирует контекст переписки кандидата для Qwen."""
+
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        return None, None, None, "Кандидат не найден"
+
+    relations = await VacancyCandidateRepository.get_by_candidate(
+        candidate_id
+    )
+
+    if not relations:
+        return None, None, None, "Кандидат не назначен на вакансию"
+
+    vacancy = await VacancyRepository.get_by_id(
+        relations[0].vacancy_id
+    )
+
+    history = await MessageRepository.get_by_candidate(candidate_id)
+
+    if not history:
+        return None, None, None, "История переписки пуста"
+
+    if history[-1].sender != "candidate":
+        return None, None, None, "Последнее сообщение отправлено HR"
+
+    chat_history = []
+
+    for message in history[-MAX_HISTORY:]:
+        role = "assistant" if message.sender == "hr" else "user"
+
+        chat_history.append(
+            f"{'HR' if role == 'assistant' else 'Кандидат'}: "
+            f"{message.content}"
+        )
+
+    vacancy_context = ""
+
+    if vacancy:
+        vacancy_status = await VacancyStatusRepository.get_by_id(
+            vacancy.status_id
+        )
+
+        vacancy_status_name = (
+            vacancy_status.name if vacancy_status is not None else None
+        )
+
+        status_description = {
+            "Активна": "ОТКРЫТА",
+            "Закрыта": "ЗАКРЫТА",
+        }.get(vacancy_status_name, "НЕИЗВЕСТЕН")
+
+        def format_items(items):
+            return items if items else "Не указано"
+
+        vacancy_context = (
+            f"\nНазвание вакансии: {vacancy.title or 'Не указано'}"
+            f"\nСтатус вакансии: {status_description}"
+            f"\n\nОбязанности:\n{format_items(vacancy.responsibilities)}"
+            f"\n\nТребования:\n{format_items(vacancy.requirements)}"
+            f"\n\nУсловия:\n{format_items(vacancy.conditions)}"
+        )
+
+    context = (
+        f"Имя кандидата: {candidate.name}"
+        f"{vacancy_context}\n\n"
+        "История переписки:\n"
+        + "\n".join(chat_history)
+        + "\n\nПодготовь один ответ кандидату, "
+        "учитывая всю историю переписки."
+    )
+
+    return candidate, history, context, None
+
+
 @app.post("/api/candidates/{candidate_id}/generate-reply")
 async def generate_candidate_reply(
     candidate_id: int,
@@ -1340,96 +1417,24 @@ async def generate_candidate_reply(
         )
 
     # Вакансия теперь через VacancyCandidate (в Candidate нет vacancy_id)
-    vacancy = None
-    relations = await VacancyCandidateRepository.get_by_candidate(
-        candidate_id
+
+    candidate, history, context, error = (
+        await build_candidate_reply_context(candidate_id)
     )
-    if relations:
-        vacancy = await VacancyRepository.get_by_id(
-            relations[0].vacancy_id
-        )
 
-    # История переписки: get_by_candidate уже сортирует по sent_at
-    history = await MessageRepository.get_by_candidate(candidate_id)
+    if error == "Кандидат не найден":
+        raise HTTPException(status_code=404, detail=error)
 
-    if not history:
-        raise HTTPException(
-            status_code=400,
-            detail="История переписки пуста",
-        )
+    if error:
+        if error == "Последнее сообщение отправлено HR":
+            return {
+                "status": "skipped",
+                "reason": error,
+                "reply": None,
+            }
 
-    if history[-1].sender != "candidate":
-        return {
-            "status": "skipped",
-            "reason": "Последнее сообщение отправлено HR",
-            "reply": None,
-        }
+        raise HTTPException(status_code=400, detail=error)
 
-    # Формируем контекст всей доступной истории.
-    chat_history = []
-
-    for message in history[-MAX_HISTORY:]:
-        role = (
-            "assistant"
-            if message.sender == "hr"
-            else "user"
-        )
-
-        chat_history.append(
-            f"{'HR' if role == 'assistant' else 'Кандидат'}: "
-            f"{message.content}"
-        )
-
-    vacancy_context = ""
-
-    if vacancy:
-        # Статус вакансии в модели — FK на vacancy_statuses.
-        # Подтягиваем имя через репозиторий статусов (метод get_by_id
-        # нужно добавить в VacancyStatusRepository, см. ниже).
-        vacancy_status = await VacancyStatusRepository.get_by_id(
-            vacancy.status_id
-        )
-        vacancy_status_name = (
-            vacancy_status.name if vacancy_status is not None else None
-        )
-
-        status_description = {
-            "Активна": "ОТКРЫТА",
-            "Закрыта": "ЗАКРЫТА",
-        }.get(vacancy_status_name, "НЕИЗВЕСТЕН")
-
-        # Описание вакансии: если description — JSON-поле (dict),
-        # используем как раньше. Если это отдельные колонки —
-        # собираем из атрибутов модели.
-        description =  {}
-        if not isinstance(description, dict):
-            description = {}
-
-        responsibilities = vacancy.responsibilities
-        requirements = vacancy.requirements
-        conditions = vacancy.conditions
-
-        def format_items(items):
-            return (
-                items if items else "Не указано"
-            )
-
-        vacancy_context = (
-            f"\nНазвание вакансии: {vacancy.title or 'Не указано'}"
-            f"\nСтатус вакансии: {status_description}"
-            f"\n\nОбязанности:\n{format_items(responsibilities) }"
-            f"\n\nТребования:\n{format_items(requirements)}"
-            f"\n\nУсловия:\n{format_items(conditions)}"
-        )
-
-    context = (
-        f"Имя кандидата: {candidate.name}"
-        f"{vacancy_context}\n\n"
-        "История переписки:\n"
-        + "\n".join(chat_history)
-        + "\n\nПодготовь один ответ кандидату, "
-        "учитывая всю историю переписки."
-    )
     logger.info(context)
     try:
 

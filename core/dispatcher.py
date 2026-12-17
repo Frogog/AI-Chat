@@ -5,7 +5,12 @@ import logging
 
 from datetime import datetime, timezone
 
-from database.repositories import CandidateChannelRepository, MessageRepository, CandidateRepository
+from database.repositories import (
+    CandidateChannelRepository,
+    MessageRepository,
+    CandidateRepository,
+    VacancyCandidateRepository,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +43,11 @@ class Dispatcher:
 
         self._task = None
 
+        # Таймеры автоматической генерации: candidate_id -> asyncio.Task
+        self._generation_tasks: dict[int, asyncio.Task] = {}
+        # Функция автоматической генерации ответа из app.py.
+        self.generate_reply_callback = None
+
     async def start(self):
         """Запускает обработку входящей очереди."""
 
@@ -47,21 +57,92 @@ class Dispatcher:
         self._task = asyncio.create_task(self._run())
         logger.info("Dispatcher started")
 
+
     async def stop(self):
-        """Останавливает обработку очереди."""
+        """Останавливает обработку очереди и таймеры генерации."""
 
-        if not self._task:
-            return
+        # Отменяем все ожидающие таймеры генерации.
+        generation_tasks = list(self._generation_tasks.values())
 
-        self._task.cancel()
+        for task in generation_tasks:
+            task.cancel()
 
-        try:
-            await self._task
-        except asyncio.CancelledError:
-            pass
+        self._generation_tasks.clear()
+
+        if generation_tasks:
+            await asyncio.gather(
+                *generation_tasks,
+                return_exceptions=True,
+            )
+
+        # Останавливаем основную задачу Dispatcher.
+        if self._task and not self._task.done():
+            self._task.cancel()
+
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
 
         self._task = None
+
         logger.info("Dispatcher stopped")
+
+
+    def schedule_reply_generation(self, candidate_id: int):
+        """Перезапускает таймер автоматической генерации ответа."""
+
+        # Отменяем предыдущий таймер этого кандидата.
+        old_task = self._generation_tasks.get(candidate_id)
+
+        if old_task and not old_task.done():
+            old_task.cancel()
+
+        # Запускаем новый таймер.
+        self._generation_tasks[candidate_id] = asyncio.create_task(
+            self._delayed_reply_generation(candidate_id)
+        )
+
+
+    async def _delayed_reply_generation(self, candidate_id: int):
+        """Запускает генерацию ответа после 10 секунд тишины."""
+
+        current_task = asyncio.current_task()
+
+        try:
+            await asyncio.sleep(10)
+
+            logger.info(
+                "Запускаем автоматическую генерацию ответа: candidate_id=%s",
+                candidate_id,
+            )
+
+            if self.generate_reply_callback is None:
+                logger.warning(
+                    "Функция автоматической генерации не подключена"
+                )
+                return
+
+            await self.generate_reply_callback(candidate_id)
+
+        except asyncio.CancelledError:
+            logger.info(
+                "Таймер генерации отменён: candidate_id=%s",
+                candidate_id,
+            )
+            raise
+
+        except Exception:
+            logger.exception(
+                "Ошибка автоматической генерации ответа: candidate_id=%s",
+                candidate_id,
+            )
+
+        finally:
+            # Удаляем задачу, только если в словаре всё ещё она.
+            if self._generation_tasks.get(candidate_id) is current_task:
+                self._generation_tasks.pop(candidate_id, None)
+
 
     async def _run(self):
         """Постоянно обрабатывает входящие сообщения."""
