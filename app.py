@@ -3,6 +3,7 @@
 import os
 
 import logging
+import threading
 
 from adapters.vk import VKAdapter
 from adapters.telegram import TelegramAdapter
@@ -319,6 +320,8 @@ def load_model():
 ensure_model()
 LLM = load_model()
 
+LLM_LOCK = threading.Lock()
+
 def call_qwen(messages, temperature=0.3, max_tokens=700):
     """Выполняет один запрос к локальной Qwen."""
 
@@ -518,6 +521,12 @@ def generate_reviewed_reply(context):
         "approved": approved,
         "iterations": MAX_REVIEW_ITERATIONS,
     }
+
+def generate_reviewed_reply_locked(context):
+    """Выполняет генерацию под общей блокировкой модели."""
+
+    with LLM_LOCK:
+        return generate_reviewed_reply(context)
 
 # ============================================================
 # 4. СТАРАЯ ИСТОРИЯ ЧАТА ДЛЯ ТЕСТИРОВАНИЯ QWEN
@@ -1438,7 +1447,7 @@ async def generate_candidate_reply(
     logger.info(context)
     try:
 
-        result = generate_reviewed_reply(context)
+        result = generate_reviewed_reply_locked(context)
 
         await CandidateReplyDraftRepository.save(
             candidate_id=candidate_id,
@@ -1459,6 +1468,85 @@ async def generate_candidate_reply(
             detail="Не удалось сгенерировать ответ Qwen",
         )
 
+
+async def generate_candidate_reply_auto(candidate_id: int):
+    """Автоматически генерирует и сохраняет ответ кандидату."""
+
+    candidate, history, context, error = (
+        await build_candidate_reply_context(candidate_id)
+    )
+
+    if error:
+        logger.info(
+            "Автогенерация пропущена: candidate_id=%s, причина=%s",
+            candidate_id,
+            error,
+        )
+        return
+
+    hr_user_id = candidate.hr_user_id
+
+    if hr_user_id is None:
+        return
+
+    # Уведомляем HR о начале генерации.
+    await ws_manager.send_to_hr(
+        hr_user_id,
+        {
+            "type": "reply_generation_started",
+            "candidate_id": candidate_id,
+        },
+    )
+
+    try:
+        result = await asyncio.to_thread(
+            generate_reviewed_reply_locked,
+            context,
+        )
+
+        # Повторно проверяем историю: пока Qwen работал,
+        # кандидат мог прислать новое сообщение.
+        latest_history = await MessageRepository.get_by_candidate(
+            candidate_id
+        )
+
+        if (
+            not latest_history
+            or latest_history[-1].sender != "candidate"
+            or latest_history[-1].id != history[-1].id
+        ):
+            return
+
+        await CandidateReplyDraftRepository.save(
+            candidate_id=candidate_id,
+            hr_user_id=hr_user_id,
+            content=result["reply"],
+        )
+
+        await ws_manager.send_to_hr(
+            hr_user_id,
+            {
+                "type": "new_reply_draft",
+                "candidate_id": candidate_id,
+                "reply": result["reply"],
+            },
+        )
+
+    except Exception:
+        logger.exception(
+            "Ошибка автоматической генерации: candidate_id=%s",
+            candidate_id,
+        )
+
+        await ws_manager.send_to_hr(
+            hr_user_id,
+            {
+                "type": "reply_generation_failed",
+                "candidate_id": candidate_id,
+            },
+        )
+
+dispatcher.generate_reply_callback = generate_candidate_reply_auto
 
 @app.get("/api/candidates/{candidate_id}/reply-draft")
 async def get_candidate_reply_draft(

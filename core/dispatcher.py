@@ -256,6 +256,16 @@ class Dispatcher:
             candidate = None
 
         if candidate is not None and candidate.hr_user_id is not None:
+
+            # Проверяем, назначен ли кандидат на вакансию.
+            relations = await VacancyCandidateRepository.get_by_candidate(
+                candidate_id
+            )
+
+            # Автогенерация разрешена только для назначенных кандидатов.
+            if relations:
+                self.schedule_reply_generation(candidate_id)
+
             # Кандидат закреплён за рекрутером:
             # уведомляем только его.
             await self.ws_manager.send_to_hr(

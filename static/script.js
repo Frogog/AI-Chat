@@ -341,7 +341,46 @@ function connectHRSocket() {
                     loadInbox();
                 }
             }
+            // Qwen начал автоматическую генерацию.
+            if (data.type === "reply_generation_started") {
+                if (
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate &&
+                    String(state.selectedCandidate.id) === String(data.candidate_id)
+                ) {
+                    generationRequestId++;
+                    setGenerating(true);
+                }
 
+                return;
+            }
+
+            // Qwen успешно завершил генерацию.
+            if (data.type === "new_reply_draft") {
+                if (
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate &&
+                    String(state.selectedCandidate.id) === String(data.candidate_id)
+                ) {
+                    messageInput.value = data.reply;
+                    setGenerating(false);
+                }
+
+                return;
+            }
+
+            // Ошибка автоматической генерации.
+            if (data.type === "reply_generation_failed") {
+                if (
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate &&
+                    String(state.selectedCandidate.id) === String(data.candidate_id)
+                ) {
+                    setGenerating(false);
+                }
+
+                return;
+            }
         } catch (error) {
             console.error(
                 "[WebSocket] Ошибка обработки события:",
