@@ -7,3 +7,4 @@ from database.repositories.candidate_repository import CandidateRepository
 from database.repositories.vacancy_candidate_repository import VacancyCandidateRepository
 from database.repositories.candidate_channel_repository import CandidateChannelRepository
 from database.repositories.message_repository import MessageRepository
+from database.repositories.candidate_reply_draft import CandidateReplyDraftRepository

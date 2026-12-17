@@ -1228,7 +1228,43 @@ async function openCandidate(candidate) {
     showScreen(chatScreen);
 
     await loadMessages(candidate.id);
+    await loadCandidateReplyDraft(candidate.id);
 }
+
+
+async function loadCandidateReplyDraft(candidateId) {
+    try {
+        const response = await apiFetch(
+        `/api/candidates/${encodeURIComponent(candidateId)}/reply-draft/`
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        // Проверяем, что всё ещё открыт тот же кандидат.
+        if (
+            !state.selectedCandidate ||
+            String(state.selectedCandidate.id) !== String(candidateId)
+        ) {
+            return;
+        }
+
+        if (data && data.content) {
+            messageInput.value = data.content;
+            console.log("[Qwen] Черновик загружен.");
+        }
+
+    } catch (error) {
+        console.error("[Qwen] Ошибка загрузки черновика:", error);
+    }
+}
+
+
 
 // ========================================
 // ИЗМЕНЕНИЕ СТАТУСА КАНДИДАТА
@@ -1404,7 +1440,7 @@ async function generateCandidateReply(candidateId) {
     setGenerating(true);
 
     try {
-        const response = await fetch(
+        const response = await apiFetch(
             `/api/candidates/${encodeURIComponent(candidateId)}/generate-reply`,
             {
                 method: "POST",
@@ -1579,7 +1615,24 @@ async function sendMessage() {
 
         // Очищаем поле только после успешного сохранения
         messageInput.value = "";
+        // Удаляем черновик после успешной отправки сообщения.
+        try {
+            const draftResponse = await apiFetch(
+                `/api/candidates/${encodeURIComponent(candidateId)}/reply-draft/`,
+                {
+                    method: "DELETE"
+                }
+            );
 
+            if (!draftResponse.ok) {
+                console.error(
+                    "[Draft] Не удалось удалить черновик:",
+                    draftResponse.status
+                );
+            }
+        } catch (error) {
+            console.error("[Draft] Ошибка удаления черновика:", error);
+        }
     } catch (error) {
         console.error("Ошибка отправки сообщения:", error);
 
@@ -1652,9 +1705,45 @@ backToVacancies.addEventListener("click", () => {
     showScreen(vacanciesScreen);
 });
 
-backToCandidates.addEventListener("click", () => {
-    messagesLoadedForCandidateId = null;
-    showScreen(candidatesScreen);
+backToCandidates.addEventListener("click", async () => {
+    if (!state.selectedCandidate) {
+        showScreen(candidatesScreen);
+        return;
+    }
+
+    const candidateId = state.selectedCandidate.id;
+    const content = messageInput.value.trim();
+
+    try {
+        const response = await apiFetch(
+            `/api/candidates/${encodeURIComponent(candidateId)}/reply-draft/`,
+            {
+                method: content ? "PUT" : "DELETE",
+                headers: content
+                    ? { "Content-Type": "application/json" }
+                    : {},
+                ...(content
+                    ? {
+                        body: JSON.stringify({ content: content })
+                    }
+                    : {})
+            }
+        );
+
+        if (!response.ok) {
+            const data = await response.json();
+            throw new Error(
+                data.detail || `Ошибка сервера: ${response.status}`
+            );
+        }
+
+        messagesLoadedForCandidateId = null;
+        showScreen(candidatesScreen);
+
+    } catch (error) {
+        console.error("[Draft] Ошибка сохранения:", error);
+        alert("Не удалось сохранить черновик: " + error.message);
+    }
 });
 
 generateReplyBtn.addEventListener("click", () => {

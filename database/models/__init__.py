@@ -7,3 +7,4 @@ from database.models.candidate import Candidate
 from database.models.vacancy_candidate import VacancyCandidate
 from database.models.candidate_channel import CandidateChannel
 from database.models.message import Message
+from database.models.candidate_reply_draft import CandidateReplyDraft

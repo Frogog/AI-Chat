@@ -43,7 +43,8 @@ from database.repositories import (MessageRepository,
                                    VacancyRepository,
                                    CandidateStatusRepository,
                                    VacancyCandidateRepository,
-                                    VacancyStatusRepository
+                                   VacancyStatusRepository,
+                                   CandidateReplyDraftRepository,
                                    )
 from database.models import (Candidate,
                              Message,
@@ -665,7 +666,9 @@ from api.routes import (
     candidates,
     candidate_channels,
     messages,
-    auth, hr_director
+    auth,
+    hr_director,
+    candidate_reply_draft
 )
 
 app = FastAPI(
@@ -681,6 +684,7 @@ app.include_router(vacancies.router)
 app.include_router(candidates.router)
 app.include_router(candidate_channels.router)
 app.include_router(auth.router)
+app.include_router(candidate_reply_draft.router)
 #app.include_router(messages.router)
 
 app.include_router(hr_director.router)
@@ -1316,7 +1320,10 @@ async def update_candidate_status(
 # ============================================================
 
 @app.post("/api/candidates/{candidate_id}/generate-reply")
-async def generate_candidate_reply(candidate_id: int):
+async def generate_candidate_reply(
+    candidate_id: int,
+    user: CurrentUser = Depends(get_current_user),
+):
 
     candidate = await CandidateRepository.get_by_id(candidate_id)
 
@@ -1324,6 +1331,12 @@ async def generate_candidate_reply(candidate_id: int):
         raise HTTPException(
             status_code=404,
             detail="Кандидат не найден",
+        )
+
+    if candidate.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к этому кандидату",
         )
 
     # Вакансия теперь через VacancyCandidate (в Candidate нет vacancy_id)
@@ -1419,7 +1432,14 @@ async def generate_candidate_reply(candidate_id: int):
     )
     logger.info(context)
     try:
+
         result = generate_reviewed_reply(context)
+
+        await CandidateReplyDraftRepository.save(
+            candidate_id=candidate_id,
+            hr_user_id=user.id,
+            content=result["reply"],
+        )
 
         return {
             "status": "generated",
@@ -1433,6 +1453,93 @@ async def generate_candidate_reply(candidate_id: int):
             status_code=500,
             detail="Не удалось сгенерировать ответ Qwen",
         )
+
+
+@app.get("/api/candidates/{candidate_id}/reply-draft")
+async def get_candidate_reply_draft(
+    candidate_id: int,
+    user: CurrentUser = Depends(get_current_user),
+):
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    if candidate.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к черновику этого кандидата",
+        )
+
+    draft = await CandidateReplyDraftRepository.get_by_candidate(
+        candidate_id
+    )
+
+    if draft is None:
+        return {
+            "status": "empty",
+            "draft": None,
+        }
+
+    if draft.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к этому черновику",
+        )
+
+    return {
+        "status": "found",
+        "draft": {
+            "id": draft.id,
+            "content": draft.content,
+            "updated_at": draft.updated_at.isoformat(),
+        },
+    }
+
+
+@app.put("/api/candidates/{candidate_id}/reply-draft")
+async def save_candidate_reply_draft(
+    candidate_id: int,
+    body: dict,
+    user: CurrentUser = Depends(get_current_user),
+):
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    if candidate.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к черновику этого кандидата",
+        )
+
+    content = body.get("content", "").strip()
+
+    if not content:
+        raise HTTPException(
+            status_code=400,
+            detail="Текст черновика не может быть пустым",
+        )
+
+    draft = await CandidateReplyDraftRepository.save(
+        candidate_id=candidate_id,
+        hr_user_id=user.id,
+        content=content,
+    )
+
+    return {
+        "status": "saved",
+        "draft_id": draft.id,
+        "updated_at": draft.updated_at.isoformat(),
+    }
+
 
 # ============================================================
 # 12. СТАРЫЙ ТЕСТОВЫЙ ЧАТ С QWEN
