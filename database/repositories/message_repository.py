@@ -1,4 +1,4 @@
-from sqlalchemy import select, update
+from sqlalchemy import select, update, func
 
 from database.models.message import Message
 from database.connection import async_session
@@ -15,6 +15,42 @@ class MessageRepository:
                 .order_by(Message.sent_at)
             )
             return list(result.scalars().all())
+
+    @staticmethod
+    async def mark_candidate_messages_as_read(
+        candidate_id: int,
+    ) -> int:
+        """Помечает все входящие сообщения кандидата прочитанными."""
+
+        async with async_session() as session:
+            result = await session.execute(
+                update(Message)
+                .where(
+                    Message.candidate_id == candidate_id,
+                    Message.sender == "candidate",
+                    Message.is_read == False,
+                )
+                .values(is_read=True)
+            )
+
+            await session.commit()
+            return result.rowcount
+
+    @staticmethod
+    async def count_unread_by_candidate(candidate_id: int) -> int:
+        """Возвращает количество непрочитанных сообщений кандидата."""
+
+        async with async_session() as session:
+            result = await session.execute(
+                select(func.count(Message.id))
+                .where(
+                    Message.candidate_id == candidate_id,
+                    Message.sender == "candidate",
+                    Message.is_read == False,
+                )
+            )
+
+            return result.scalar_one()
 
     @staticmethod
     async def get_incoming() -> list[Message]:

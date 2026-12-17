@@ -294,13 +294,29 @@ function connectHRSocket() {
                 const message = data.message;
                 const candidateId = message.candidate_id;
 
-                if (
-                    !chatScreen.classList.contains("active") ||
-                    !state.selectedCandidate ||
-                    String(state.selectedCandidate.id) !== String(candidateId)
-                ) {
+                const isCurrentChatOpen =
+                    chatScreen.classList.contains("active") &&
+                    state.selectedCandidate &&
+                    String(state.selectedCandidate.id) === String(candidateId);
+
+                if (!isCurrentChatOpen) {
+                    // Увеличиваем счётчик непрочитанных сообщений.
+                    const candidate = state.candidates.find(
+                        item => String(item.id) === String(candidateId)
+                    );
+
+                    if (candidate) {
+                        candidate.unread_count = (candidate.unread_count || 0) + 1;
+                        renderCandidates(state.candidates);
+                    }
+
                     return;
                 }
+
+                // Диалог уже открыт — обновляем историю.
+                // GET-запрос автоматически отметит сообщение прочитанным.
+                loadMessages(candidateId);
+                return;
 
                 const alreadyExists = state.messages.some(
                     item => String(item.id) === String(message.id)
@@ -1204,6 +1220,12 @@ function renderCandidates(candidates) {
             <div>
                 <div class="candidate-name">
                     ${escapeHTML(candidate.name)}
+                
+                    ${
+                        candidate.unread_count > 0
+                            ? `<span class="unread-count">${candidate.unread_count}</span>`
+                            : ""
+                    }
                 </div>
 
                 <div class="candidate-date">
@@ -1267,6 +1289,11 @@ async function openCandidate(candidate) {
     showScreen(chatScreen);
 
     await loadMessages(candidate.id);
+
+    // Сбрасываем локальный счётчик непрочитанных сообщений.
+    candidate.unread_count = 0;
+    renderCandidates(state.candidates);
+
     await loadCandidateReplyDraft(candidate.id);
 }
 

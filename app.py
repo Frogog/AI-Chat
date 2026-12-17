@@ -1129,6 +1129,8 @@ async def get_candidate_messages(candidate_id: int):
             detail="Кандидат не найден",
         )
 
+    await MessageRepository.mark_candidate_messages_as_read(candidate_id)
+
     messages = await MessageRepository.get_by_candidate(candidate_id)
 
     return {
