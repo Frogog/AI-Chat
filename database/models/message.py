@@ -6,7 +6,7 @@ from sqlalchemy import (
     Text,
     DateTime,
     ForeignKey,
-    func,
+    func, Boolean,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -73,4 +73,11 @@ class Message(Base):
         BigInteger,
         ForeignKey("users.id"),
         nullable=True,
+    )
+
+    is_read: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
     )
