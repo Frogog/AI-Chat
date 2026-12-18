@@ -109,6 +109,10 @@ const cancelLinkInboxCandidate = document.getElementById("cancelLinkInboxCandida
 
 const confirmLinkInboxCandidate = document.getElementById("confirmLinkInboxCandidate");
 
+// Добавление отклика
+const addCandidateApplicationModal = document.getElementById("addCandidateApplicationModal");
+const candidateApplicationVacancy = document.getElementById("candidateApplicationVacancy");
+
 // Защита от устаревших ответов Qwen
 let generationRequestId = 0;
 
@@ -2160,11 +2164,12 @@ const SOCIAL_CHANNEL_NAMES = {
     // email: "Email"
 };
 
+let currentCandidateForPanel = null;
 async function renderCandidateInfo(candidate) {
     const panel = document.getElementById("candidateInfoPanel");
 
     if (!panel) return;
-
+    currentCandidateForPanel = candidate;
     const status = candidateStatuses.find(
         item => item.id === candidate.status_id
     );
@@ -2371,6 +2376,14 @@ async function renderCandidateInfo(candidate) {
 
         <div class="candidate-info-section">
             <h3>Отклики</h3>
+                            <button
+                    type="button"
+                    class="inbox-action-button secondary"
+                    id="addCandidateApplicationBtn"
+                >
+                    Добавить отклик
+                </button>
+            
             <div class="candidate-vacancies">
                 ${vacanciesHTML}
             </div>
@@ -2390,7 +2403,185 @@ async function renderCandidateInfo(candidate) {
             </div>
         </div>
     `;
+
+    document
+        .getElementById("addCandidateApplicationBtn")
+        ?.addEventListener("click", () => {
+            openAddCandidateApplicationModal(candidate.id);
+        });
 }
+
+// Добавление отклика кандидата
+let addApplicationCandidateId = null;
+
+function closeAddCandidateApplicationModal() {
+    addCandidateApplicationModal.classList.add("hidden");
+    addApplicationCandidateId = null;
+}
+
+
+
+async function openAddCandidateApplicationModal(candidateId) {
+    addApplicationCandidateId = candidateId;
+    addCandidateApplicationModal.classList.remove("hidden");
+
+    candidateApplicationVacancy.innerHTML = `<option value="">Загрузка вакансий...</option>`;
+
+    try {
+        const [allVacanciesRes, candidateVacanciesRes] = await Promise.all([
+            fetch("/api/vacancies"),
+            fetch(`/api/candidates/${encodeURIComponent(candidateId)}/vacancies/`),
+        ]);
+
+        if (!allVacanciesRes.ok) {
+            throw new Error("Не удалось загрузить вакансии");
+        }
+
+        const allVacanciesData = await allVacanciesRes.json();
+        const allVacancies = Array.isArray(allVacanciesData)
+            ? allVacanciesData
+            : allVacanciesData.vacancies || [];
+
+        // Уже привязанные к кандидату вакансии
+        let candidateVacancies = [];
+        if (candidateVacanciesRes.ok) {
+            const candidateData = await candidateVacanciesRes.json();
+            candidateVacancies = Array.isArray(candidateData)
+                ? candidateData
+                : candidateData.vacancies ||
+                  candidateData.items ||
+                  candidateData.results ||
+                  candidateData.applications ||
+                  [];
+        } else {
+            console.warn(
+                "[AddApplication] Не удалось загрузить отклики кандидата:",
+                candidateVacanciesRes.status
+            );
+        }
+
+        // Собираем id уже занятых вакансий
+        const takenVacancyIds = new Set(
+            candidateVacancies
+                .map(item => item.vacancy_id ?? item.vacancy?.id ?? item.id)
+                .filter(id => id !== undefined && id !== null)
+                .map(id => String(id))
+        );
+        console.log(allVacancies)
+
+        console.log(candidateVacancies)
+        console.log(takenVacancyIds)
+
+        const availableVacancies = allVacancies.filter(
+            vacancy => !takenVacancyIds.has(String(vacancy.id))
+        );
+
+        if (availableVacancies.length === 0) {
+            candidateApplicationVacancy.innerHTML = `
+                <option value="">Все вакансии уже привязаны</option>
+            `;
+            return;
+        }
+
+        candidateApplicationVacancy.innerHTML = `
+            <option value="">Выберите вакансию</option>
+            ${availableVacancies
+                .map(vacancy => `
+                    <option value="${vacancy.id}">
+                        ${escapeInboxHTML(vacancy.title)}
+                    </option>
+                `)
+                .join("")}
+        `;
+    } catch (error) {
+        console.error("Ошибка загрузки вакансий:", error);
+        candidateApplicationVacancy.innerHTML = `<option value="">Ошибка загрузки вакансий</option>`;
+    }
+}
+
+// async function openAddCandidateApplicationModal(candidateId) {
+//     addApplicationCandidateId = candidateId;
+//     addCandidateApplicationModal.classList.remove("hidden");
+//
+//     candidateApplicationVacancy.innerHTML = `<option value="">Загрузка вакансий...</option>`;
+//
+//     try {
+//         const response = await fetch("/api/vacancies");
+//
+//         if (!response.ok) {
+//             throw new Error("Не удалось загрузить вакансии");
+//         }
+//
+//         const data = await response.json();
+//         const vacancies = Array.isArray(data) ? data : data.vacancies || [];
+//
+//         candidateApplicationVacancy.innerHTML = `
+//             <option value="">Выберите вакансию</option>
+//             ${vacancies.map(vacancy => `
+//                 <option value="${vacancy.id}">
+//                     ${escapeInboxHTML(vacancy.title)}
+//                 </option>
+//             `).join("")}
+//         `;
+//     } catch (error) {
+//         console.error("Ошибка загрузки вакансий:", error);
+//         candidateApplicationVacancy.innerHTML = `<option value="">Ошибка загрузки вакансий</option>`;
+//     }
+// }
+
+async function confirmAddCandidateApplication() {
+    const vacancyId = candidateApplicationVacancy.value;
+
+    if (!vacancyId) {
+        alert("Выберите вакансию");
+        return;
+    }
+
+    if (!addApplicationCandidateId) {
+        console.warn("[AddApplication] Не задан кандидат");
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            `/api/candidates/${encodeURIComponent(addApplicationCandidateId)}/vacancies/`,
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ vacancy_id: vacancyId }),
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("Не удалось добавить отклик");
+        }
+
+        closeAddCandidateApplicationModal();
+
+        // Перерисовать панель кандидата, чтобы новый отклик появился в таблице
+        if (currentCandidateForPanel) {
+            await renderCandidateInfo(currentCandidateForPanel);
+        }
+    } catch (error) {
+        console.error("Ошибка добавления отклика:", error);
+        alert("Не удалось добавить отклик");
+    }
+}
+
+// слушатели для createInboxCandidateModal
+document
+    .getElementById("closeAddCandidateApplication")
+    .addEventListener("click", closeAddCandidateApplicationModal);
+
+document
+    .getElementById("cancelAddCandidateApplication")
+    .addEventListener("click", closeAddCandidateApplicationModal);
+
+document
+    .getElementById("confirmAddCandidateApplication")
+    .addEventListener("click", confirmAddCandidateApplication);
+
+
 
 async function apiFetch(url, options = {}) {
     const token = localStorage.getItem("auth_token");

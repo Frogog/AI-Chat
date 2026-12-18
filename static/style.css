@@ -1718,6 +1718,16 @@ button {
     font-weight: 600;
     color: #666;
 }
+.candidate-info-section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+.candidate-info-section-header h3 {
+    margin: 0;
+}
 
 @media (max-width: 480px) {
     .candidate-history-row {
@@ -1731,3 +1741,4 @@ button {
         max-width: 100%;
     }
 }
+

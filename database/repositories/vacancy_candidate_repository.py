@@ -33,11 +33,11 @@ class VacancyCandidateRepository:
         async with async_session() as session:
             result = await session.execute(
                 select(
+                    VacancyCandidate.vacancy_id,
                     VacancyCandidate.applied_at,
                     Vacancy.title,
                     Vacancy.status_id,
                     Candidate.name,
-                    Candidate.status_id
                 )
                 .join(Candidate, VacancyCandidate.candidate_id == Candidate.id)
                 .join(Vacancy, VacancyCandidate.vacancy_id == Vacancy.id)
@@ -49,7 +49,7 @@ class VacancyCandidateRepository:
     async def add(
         vacancy_id: int,
         candidate_id: int,
-            applied_at: datetime,
+        applied_at: datetime,
     ) -> VacancyCandidate:
         async with async_session() as session:
             relation = VacancyCandidate(

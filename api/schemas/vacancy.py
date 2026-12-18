@@ -32,3 +32,6 @@ class VacancyUpdate(BaseModel):
 
 class VacancyCandidatesResponse(BaseModel):
     candidates: list[VacancyResponse]
+
+class VacancyCandidateCreate(BaseModel):
+    vacancy_id: int
