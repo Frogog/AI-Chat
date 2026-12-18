@@ -1587,7 +1587,7 @@ button {
     border-color: #bdb0ff;
 }
 
-/* Контейнер истории статусов (если ещё не задан) */
+  /* Контейнер истории статусов (если ещё не задан) */
 .candidate-history {
     display: flex;
     flex-direction: column;
@@ -1689,4 +1689,28 @@ button {
     .candidate-history-status {
         max-width: 100%;
     }
+}
+
+.unread-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+
+    min-width: 21px;
+    height: 21px;
+    padding: 0 6px;
+
+    margin-left: 8px;
+
+    border-radius: 50px;
+    background: #6955d9;
+    color: #ffffff;
+
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+
+    box-shadow: 0 2px 5px rgba(229, 57, 69, 0.25);
+    vertical-align: middle;
 }

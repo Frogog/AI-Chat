@@ -3,7 +3,7 @@ from fastapi import APIRouter, HTTPException, status, Depends
 from api.routes.currentUser import get_current_user, CurrentUser
 from database.models import Vacancy, VacancyCandidate, Candidate
 
-from database.repositories import VacancyRepository
+from database.repositories import VacancyRepository, MessageRepository
 from api.schemas.vacancy import (
     VacancyCreate,
     VacancyUpdate,
@@ -63,11 +63,26 @@ async def get_vacancy_candidates_hr(vacancy_id: int,
             detail="Вакансия не найдена",
         )
 
-    candidates = await VacancyRepository.get_candidates_by_hr(vacancy_id, user.id)
+    candidates = await VacancyRepository.get_candidates_by_hr(
+        vacancy_id,
+        user.id,
+    )
+
+    candidates_with_unread = []
+
+    for candidate in candidates:
+        unread_count = await MessageRepository.count_unread_by_candidate(
+            candidate.id
+        )
+
+        candidates_with_unread.append({
+            **candidate.__dict__,
+            "unread_count": unread_count,
+        })
 
     return {
         "vacancy": vacancy,
-        "candidates": candidates,
+        "candidates": candidates_with_unread,
     }
 
 
