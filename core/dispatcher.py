@@ -22,24 +22,9 @@ class Dispatcher:
         self,
         bus,
         ws_manager,
-        read_collection,
-        write_collection,
-        find_channel_link,
-        find_candidate,
-        messages_file,
-        candidates_file,
-        data_lock,
     ):
         self.bus = bus
         self.ws_manager = ws_manager
-        self.read_collection = read_collection
-        self.write_collection = write_collection
-        self.find_channel_link = find_channel_link
-        self.find_candidate = find_candidate
-
-        self.messages_file = messages_file
-        self.candidates_file = candidates_file
-        self.data_lock = data_lock
 
         self._task = None
 

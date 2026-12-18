@@ -9,7 +9,6 @@ from adapters.vk import VKAdapter
 from adapters.telegram import TelegramAdapter
 
 import json
-import uuid
 import threading
 
 from datetime import datetime, timezone
@@ -68,22 +67,11 @@ MODEL_FILE = "Qwen2.5-7B-Instruct-Q4_K_M.gguf"
 MODEL_REPO = "bartowski/Qwen2.5-7B-Instruct-GGUF"
 MODEL_PATH = MODEL_DIR / MODEL_FILE
 
-VACANCIES_FILE = DATA_DIR / "vacancies.json"
-CANDIDATES_FILE = DATA_DIR / "candidates.json"
-MESSAGES_FILE = DATA_DIR / "messages.json"
-CHANNEL_LINKS_FILE = DATA_DIR / "channel_links.json"
-
 N_CTX = 4096
 N_GPU_LAYERS = -1
 N_THREADS = 8
 MAX_HISTORY = 20
 MAX_REVIEW_ITERATIONS = 3
-
-SYSTEM_PROMPT = (
-    "Ты — полезный ИИ-ассистент. Отвечай на русском языке, "
-    "вежливо и по делу. Если не знаешь ответ — честно признайся."
-)
-
 
 HR_SYSTEM_PROMPT = """
 Ты — помощник HR-менеджера.
@@ -115,10 +103,6 @@ CANDIDATE_STATUSES = {
 }
 
 CHANNELS = {"telegram", "whatsapp", "email", "vk"}
-
-# Защита операций чтения и записи JSON от одновременного доступа.
-DATA_LOCK = threading.RLock()
-
 
 # ================
 # Сериализация
@@ -170,94 +154,6 @@ def serialize_candidate_channel(link: CandidateChannel) -> dict:
         "chat_id": link.chat_id,
     }
 
-# ============================================================
-# 2. РАБОТА С JSON
-# ============================================================
-
-def read_collection(file_path: Path, collection_name: str):
-    """Читает коллекцию из JSON-файла."""
-
-    with DATA_LOCK:
-        if not file_path.exists():
-            raise RuntimeError(f"Файл не найден: {file_path}")
-
-        try:
-            with file_path.open("r", encoding="utf-8") as file:
-                data = json.load(file)
-        except json.JSONDecodeError as error:
-            raise RuntimeError(
-                f"Некорректный JSON в файле {file_path.name}"
-            ) from error
-
-        if not isinstance(data, dict):
-            raise RuntimeError(
-                f"Неверная структура файла {file_path.name}"
-            )
-
-        collection = data.get(collection_name)
-
-        if not isinstance(collection, list):
-            raise RuntimeError(
-                f"В файле {file_path.name} "
-                f"отсутствует список {collection_name}"
-            )
-
-        return collection
-
-
-def write_collection(
-    file_path: Path,
-    collection_name: str,
-    collection: list,
-):
-    """Безопасно записывает коллекцию в JSON."""
-
-    with DATA_LOCK:
-        data = {collection_name: collection}
-
-        temporary_file = file_path.with_suffix(
-            file_path.suffix + ".tmp"
-        )
-
-        try:
-            with temporary_file.open("w", encoding="utf-8") as file:
-                json.dump(
-                    data,
-                    file,
-                    ensure_ascii=False,
-                    indent=4,
-                )
-
-            temporary_file.replace(file_path)
-
-        finally:
-            if temporary_file.exists():
-                temporary_file.unlink()
-
-def find_channel_link(channel: str, chat_id: str):
-    """Находит привязку внешнего диалога к профилю кандидата."""
-    links = read_collection(CHANNEL_LINKS_FILE, "links")
-
-    return next(
-        (
-            link for link in links
-            if link["channel"] == channel
-            and link["chat_id"] == chat_id
-        ),
-        None
-    )
-
-
-def get_candidate_channel_links(candidate_id: int):
-    """Возвращает все внешние диалоги кандидата."""
-    links = read_collection(CHANNEL_LINKS_FILE, "links")
-
-    return [
-        link for link in links
-        if link["candidate_id"] == candidate_id
-    ]
-
-
 def get_current_timestamp():
     """Возвращает текущую дату и время в UTC."""
 
@@ -265,18 +161,6 @@ def get_current_timestamp():
         timespec="seconds"
     ).replace("+00:00", "Z")
 
-
-def find_candidate(candidates: list, candidate_id: int):
-    """Находит кандидата по ID."""
-
-    return next(
-        (
-            candidate
-            for candidate in candidates
-            if candidate["id"] == candidate_id
-        ),
-        None,
-    )
 
 
 # ============================================================
@@ -529,36 +413,6 @@ def generate_reviewed_reply_locked(context):
     with LLM_LOCK:
         return generate_reviewed_reply(context)
 
-# ============================================================
-# 4. СТАРАЯ ИСТОРИЯ ЧАТА ДЛЯ ТЕСТИРОВАНИЯ QWEN
-# ============================================================
-
-conversations = {}
-
-
-def get_history(session_id):
-    if session_id not in conversations:
-        conversations[session_id] = [
-            {"role": "system", "content": SYSTEM_PROMPT}
-        ]
-
-    return conversations[session_id]
-
-
-def append_message(session_id, role, content):
-    history = get_history(session_id)
-
-    history.append({
-        "role": role,
-        "content": content,
-    })
-
-    if len(history) > MAX_HISTORY + 1:
-        conversations[session_id] = [
-            history[0],
-            *history[-MAX_HISTORY:],
-        ]
-
 
 # ============================================================
 # 5. PYDANTIC-МОДЕЛИ ЗАПРОСОВ
@@ -602,13 +456,6 @@ ws_manager = WSManager()
 dispatcher = Dispatcher(
     bus=bus,
     ws_manager=ws_manager,
-    read_collection=read_collection,
-    write_collection=write_collection,
-    find_channel_link=find_channel_link,
-    find_candidate=find_candidate,
-    messages_file=MESSAGES_FILE,
-    candidates_file=CANDIDATES_FILE,
-    data_lock=DATA_LOCK,
 )
 
 vk_adapter = None
@@ -1652,90 +1499,6 @@ async def save_candidate_reply_draft(
         "draft_id": draft.id,
         "updated_at": draft.updated_at.isoformat(),
     }
-
-
-# ============================================================
-# 12. СТАРЫЙ ТЕСТОВЫЙ ЧАТ С QWEN
-# ============================================================
-
-@app.post("/chat")
-async def chat(request: Request):
-    data = await request.json()
-
-    session_id = data.get("session_id") or str(uuid.uuid4())
-    user_message = (data.get("message") or "").strip()
-
-    if not user_message:
-        raise HTTPException(
-            status_code=400,
-            detail="Пустое сообщение",
-        )
-
-    append_message(
-        session_id,
-        "user",
-        user_message,
-    )
-
-    async def stream():
-        history = get_history(session_id)
-        full_response = ""
-
-        completion = LLM.create_chat_completion(
-            messages=history,
-            stream=True,
-            temperature=0.7,
-            top_p=0.9,
-            max_tokens=1024,
-        )
-
-        for chunk in completion:
-            token = (
-                chunk["choices"][0]
-                .get("delta", {})
-                .get("content", "")
-            )
-
-            if token:
-                full_response += token
-
-                yield (
-                    f"data: {json.dumps({'token': token}, ensure_ascii=False)}\n\n"
-                )
-
-        append_message(
-            session_id,
-            "assistant",
-            full_response,
-        )
-
-        yield "data: [DONE]\n\n"
-
-    return StreamingResponse(
-        stream(),
-        media_type="text/event-stream",
-    )
-
-
-@app.get("/history/{session_id}")
-async def get_chat_history(session_id: str):
-    history = [
-        message
-        for message in get_history(session_id)
-        if message["role"] != "system"
-    ]
-
-    return {"history": history}
-
-
-@app.delete("/history/{session_id}")
-async def clear_history(session_id: str):
-    conversations[session_id] = [
-        {"role": "system", "content": SYSTEM_PROMPT}
-    ]
-
-    return {"status": "cleared"}
-
 
 # ============================================================
 # 13. ПРОВЕРКА РАБОТЫ СЕРВЕРА
