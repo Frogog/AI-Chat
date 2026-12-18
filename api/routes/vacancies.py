@@ -63,10 +63,19 @@ async def get_vacancy_candidates_hr(vacancy_id: int,
             detail="Вакансия не найдена",
         )
 
-    candidates = await VacancyRepository.get_candidates_by_hr(
-        vacancy_id,
-        user.id,
-    )
+    # candidates = await VacancyRepository.get_candidates_by_hr(
+    #         vacancy_id,
+    #         user.id,)
+
+    if user.role_id == 2:
+        candidates = await VacancyRepository.get_all_candidates(
+            vacancy_id,
+        )
+    else:
+        candidates = await VacancyRepository.get_candidates_by_hr(
+            vacancy_id,
+            user.id,
+        )
 
     candidates_with_unread = []
 
