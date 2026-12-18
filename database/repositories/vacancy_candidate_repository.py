@@ -35,8 +35,9 @@ class VacancyCandidateRepository:
                 select(
                     VacancyCandidate.vacancy_id,
                     VacancyCandidate.applied_at,
+                    VacancyCandidate.status_id,
                     Vacancy.title,
-                    Vacancy.status_id,
+                    Vacancy.status_id.label("vacancy_status_id"),
                     Candidate.name,
                 )
                 .join(Candidate, VacancyCandidate.candidate_id == Candidate.id)
@@ -46,19 +47,61 @@ class VacancyCandidateRepository:
             return list(result.mappings().all())
 
     @staticmethod
+    async def get_by_pair(
+        candidate_id: int,
+        vacancy_id: int,
+    ) -> VacancyCandidate | None:
+        async with async_session() as session:
+            result = await session.execute(
+                select(VacancyCandidate).where(
+                    VacancyCandidate.candidate_id == candidate_id,
+                    VacancyCandidate.vacancy_id == vacancy_id,
+                )
+            )
+            return result.scalar_one_or_none()
+
+    @staticmethod
     async def add(
         vacancy_id: int,
         candidate_id: int,
+        status_id: int,
         applied_at: datetime,
     ) -> VacancyCandidate:
         async with async_session() as session:
             relation = VacancyCandidate(
                 vacancy_id=vacancy_id,
                 candidate_id=candidate_id,
+                status_id=status_id,
                 applied_at=applied_at
             )
 
             session.add(relation)
+            await session.commit()
+            await session.refresh(relation)
+
+            return relation
+
+    @staticmethod
+    async def update_status(
+        candidate_id: int,
+        vacancy_id: int,
+        status_id: int,
+    ) -> VacancyCandidate | None:
+        async with async_session() as session:
+            result = await session.execute(
+                select(VacancyCandidate).where(
+                    VacancyCandidate.candidate_id == candidate_id,
+                    VacancyCandidate.vacancy_id == vacancy_id,
+                )
+            )
+
+            relation = result.scalar_one_or_none()
+
+            if relation is None:
+                return None
+
+            relation.status_id = status_id
+
             await session.commit()
             await session.refresh(relation)
 

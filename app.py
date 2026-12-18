@@ -132,7 +132,6 @@ def serialize_candidate(candidate: Candidate) -> dict:
     return {
         "id": candidate.id,
         "name": candidate.name,
-        "status_id": candidate.status_id,
         "applied_at": (
             candidate.applied_at.isoformat().replace("+00:00", "Z")
             if candidate.applied_at is not None
@@ -424,16 +423,6 @@ class MessageCreate(BaseModel):
     chat_id: str | None = None
     external_id: str | None = None
 
-
-class CandidateStatusUpdate(BaseModel):
-    status: Literal[
-        "not_viewed",
-        "resume_review",
-        "interview",
-        "offer",
-        "accepted",
-        "rejected",
-    ]
 
 class InboxLinkCreate(BaseModel):
     channel: Literal["telegram", "whatsapp", "email", "vk"]
@@ -930,7 +919,6 @@ async def create_candidate_from_inbox(
     # 6. Создаём кандидата
     candidate = await CandidateRepository.create({
         "name": name,
-        "status_id": status.id,
         "applied_at": datetime.now(timezone.utc),
         "last_message_at": last_message_at,
         "hr_user_id": user.id
@@ -940,6 +928,7 @@ async def create_candidate_from_inbox(
     await VacancyCandidateRepository.add(
         vacancy_id=body.vacancy_id,
         candidate_id=candidate.id,
+        status_id=status.id,
         applied_at=datetime.now(timezone.utc),
     )
 
@@ -959,6 +948,7 @@ async def create_candidate_from_inbox(
 
     await CandidateStatusHistoryRepository.add(
         candidate_id=candidate.id,
+        vacancy_id=body.vacancy_id,
         status_id=status.id,
         time=datetime.now(timezone.utc),
     )
@@ -1146,54 +1136,7 @@ async def create_candidate_message(
 
 
 # ============================================================
-# 11. ИЗМЕНЕНИЕ ЭТАПА НАЙМА
-# ============================================================
-
-@app.patch("/api/candidates/{candidate_id}/status")
-async def update_candidate_status(
-    candidate_id: int,
-    body: CandidateStatusUpdate,
-):
-    # 1. Проверяем кандидата
-    candidate = await CandidateRepository.get_by_id(candidate_id)
-    if candidate is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Кандидат не найден",
-        )
-
-
-    status_id = body.status
-    # return {"body.status": status_id}
-    # 2. Находим статус по имени (если body.status — строка)
-    status = await CandidateStatusRepository.get_by_id(body.status)
-    if status is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Статус '{body.status}' не найден",
-        )
-    return {"candidate_id": candidate_id, "status_id": status}
-
-    # 3. Обновляем
-    updated = await CandidateRepository.update(
-        candidate_id,
-        {"status_id": status.id},
-    )
-
-    statuses = await CandidateStatusHistoryRepository.add(
-        candidate_id=candidate_id,
-        status_id=status.id,
-        time=datetime.now(timezone.utc))
-
-    return statuses
-    return {
-        "status": "updated",
-        "candidate": serialize_candidate(updated),
-    }
-
-
-# ============================================================
-# 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
+# 11. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
 # ============================================================
 
 # Реестр активных генераций: candidate_id -> True.

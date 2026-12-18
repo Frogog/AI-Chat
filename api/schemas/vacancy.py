@@ -35,3 +35,4 @@ class VacancyCandidatesResponse(BaseModel):
 
 class VacancyCandidateCreate(BaseModel):
     vacancy_id: int
+    status_id: int | None = None

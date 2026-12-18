@@ -1,8 +1,8 @@
-from sqlalchemy import BigInteger, ForeignKey, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
 from datetime import datetime
-from datetime import datetime, timezone
-from sqlalchemy import BigInteger, String, DateTime, ForeignKey, func
+
+from sqlalchemy import BigInteger, DateTime, ForeignKey, UniqueConstraint, func
+from sqlalchemy.orm import Mapped, mapped_column
+
 from database.models.base import Base
 
 
@@ -32,6 +32,12 @@ class VacancyCandidate(Base):
     candidate_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey("candidates.id"),
+        nullable=False,
+    )
+
+    status_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("candidate_statuses.id"),
         nullable=False,
     )
 

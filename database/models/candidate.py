@@ -20,12 +20,6 @@ class Candidate(Base):
         nullable=False,
     )
 
-    status_id: Mapped[int] = mapped_column(
-        BigInteger,
-        ForeignKey("candidate_statuses.id"),
-        nullable=False,
-    )
-
     applied_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
