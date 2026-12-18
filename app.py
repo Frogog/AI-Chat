@@ -51,6 +51,18 @@ from database.models import (Candidate,
                              Message,
                             CandidateChannel
                              )
+from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
+from langgraph.types import RetryPolicy
+from typing import Annotated, TypedDict
+from operator import add
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import interrupt, Command
+from llama_cpp import Llama
+from pathlib import Path
+import json
+from typing import Annotated, TypedDict
+from operator import add
 
 load_dotenv()
 
@@ -206,6 +218,7 @@ LLM = load_model()
 
 LLM_LOCK = threading.Lock()
 
+
 def call_qwen(messages, temperature=0.3, max_tokens=700):
     """Выполняет один запрос к локальной Qwen."""
 
@@ -353,64 +366,64 @@ def improve_candidate_reply(context, reply, issues):
     )
 
 
-def generate_reviewed_reply(context):
-    """Генерирует ответ и выполняет до трёх циклов проверки."""
+# def generate_reviewed_reply(context):
+#     """Генерирует ответ и выполняет до трёх циклов проверки."""
+#
+#     reply = call_qwen(
+#         [
+#             {
+#                 "role": "system",
+#                 "content": HR_SYSTEM_PROMPT,
+#             },
+#             {
+#                 "role": "user",
+#                 "content": context,
+#             },
+#         ],
+#         temperature=0.4,
+#         max_tokens=400,
+#     )
+#
+#     best_reply = reply
+#     best_score = -1
+#     approved = False
+#
+#     for iteration in range(MAX_REVIEW_ITERATIONS):
+#         review = review_candidate_reply(context, reply)
+#
+#         if review["score"] > best_score:
+#             best_score = review["score"]
+#             best_reply = reply
+#
+#         if review["approved"]:
+#             return {
+#                 "reply": reply,
+#                 "approved": True,
+#                 "iterations": iteration + 1,
+#             }
+#
+#         # После последней проверки больше не исправляем:
+#         # возвращаем лучший из полученных вариантов.
+#         if iteration == MAX_REVIEW_ITERATIONS - 1:
+#             break
+#
+#         reply = improve_candidate_reply(
+#             context,
+#             reply,
+#             review["issues"],
+#         )
+#
+#     return {
+#         "reply": best_reply,
+#         "approved": approved,
+#         "iterations": MAX_REVIEW_ITERATIONS,
+#     }
 
-    reply = call_qwen(
-        [
-            {
-                "role": "system",
-                "content": HR_SYSTEM_PROMPT,
-            },
-            {
-                "role": "user",
-                "content": context,
-            },
-        ],
-        temperature=0.4,
-        max_tokens=400,
-    )
-
-    best_reply = reply
-    best_score = -1
-    approved = False
-
-    for iteration in range(MAX_REVIEW_ITERATIONS):
-        review = review_candidate_reply(context, reply)
-
-        if review["score"] > best_score:
-            best_score = review["score"]
-            best_reply = reply
-
-        if review["approved"]:
-            return {
-                "reply": reply,
-                "approved": True,
-                "iterations": iteration + 1,
-            }
-
-        # После последней проверки больше не исправляем:
-        # возвращаем лучший из полученных вариантов.
-        if iteration == MAX_REVIEW_ITERATIONS - 1:
-            break
-
-        reply = improve_candidate_reply(
-            context,
-            reply,
-            review["issues"],
-        )
-
-    return {
-        "reply": best_reply,
-        "approved": approved,
-        "iterations": MAX_REVIEW_ITERATIONS,
-    }
-
-def generate_reviewed_reply_locked(context):
-    """Выполняет генерацию под общей блокировкой модели."""
-
-    with LLM_LOCK:
-        return generate_reviewed_reply(context)
+# def generate_reviewed_reply_locked(context):
+#     """Выполняет генерацию под общей блокировкой модели."""
+#
+#     with LLM_LOCK:
+#         return generate_reviewed_reply(context)
 
 
 # ============================================================
@@ -1525,3 +1538,141 @@ async def me(current_user: CurrentUser = Depends(get_current_user)):
 @app.get("/change-hr")
 async def change_hr():
     return FileResponse(STATIC_DIR / "hr-change-recruter.html")
+
+
+
+
+# ГРАФФФФ
+
+class ReviewState(TypedDict):
+    context: str
+    reply: str
+    review: dict
+    best_reply: str
+    best_score: float
+    iteration: int
+    max_iterations: int
+    all_issues: list[str]
+    reply_history: list[str]
+
+
+def generate_node(state: ReviewState) -> dict:
+    reply = call_qwen(
+        [
+            {"role": "system", "content": HR_SYSTEM_PROMPT},
+            {"role": "user", "content": state["context"]},
+        ],
+        temperature=0.4,
+        max_tokens=400,
+    )
+    return {"reply": reply}
+
+
+def review_node(state: ReviewState) -> dict:
+    review = review_candidate_reply(state["context"], state["reply"])
+
+    best_reply = state["best_reply"]
+    best_score = state["best_score"]
+    if review["score"] > best_score:
+        best_score = review["score"]
+        best_reply = state["reply"]
+
+    return {
+        "review": review,
+        "best_reply": best_reply,
+        "best_score": best_score,
+        "all_issues": state["all_issues"] + review["issues"],
+    }
+
+
+def improve_node(state: ReviewState) -> dict:
+    improved = improve_candidate_reply(
+        state["context"], state["reply"], state["review"]["issues"]
+    )
+    return {
+        "reply": improved,
+        "iteration": state["iteration"] + 1,
+        "reply_history": state["reply_history"] + [improved],
+    }
+
+
+def should_continue(state: ReviewState) -> str:
+    if state["review"]["approved"]:
+        return "end"
+    # iteration=0 -> 1-я проверка; iteration=max-1 -> последняя.
+    if state["iteration"] >= state["max_iterations"] - 1:
+        return "end"
+    return "improve"
+
+
+def build_review_graph():
+    builder = StateGraph(ReviewState)
+    builder.add_node("generate", generate_node)
+    builder.add_node("review", review_node)
+    builder.add_node("improve", improve_node)
+
+    builder.add_edge(START, "generate")
+    builder.add_edge("generate", "review")
+    builder.add_conditional_edges(
+        "review",
+        should_continue,
+        {"end": END, "improve": "improve"},
+    )
+    builder.add_edge("improve", "review")
+
+    return builder.compile()
+
+
+REVIEW_GRAPH = build_review_graph()
+
+def generate_reviewed_reply(context: str) -> dict:
+    initial_state: ReviewState = {
+        "context": context,
+        "reply": "",
+        "review": {},
+        "best_reply": "",
+        "best_score": -1,
+        "iteration": 0,
+        "max_iterations": MAX_REVIEW_ITERATIONS,
+        "all_issues": [],
+        "reply_history": [],
+    }
+    final_state = REVIEW_GRAPH.invoke(initial_state)
+    return {
+        "reply": final_state["best_reply"],
+        "approved": final_state["review"]["approved"],
+        "iterations": final_state["iteration"] + 1,
+    }
+
+
+def generate_reviewed_reply_locked(context: str) -> dict:
+    with LLM_LOCK:
+        return generate_reviewed_reply(context)
+
+
+
+# =============================
+# Логирование графа
+# =============================
+
+def logging_graph():
+    os.environ["LANGSMITH_TRACING"] = "true"
+    # Ваш API-ключ (замените на реальный)
+    os.environ["LANGSMITH_API_KEY"] = os.getenv("LANGSMITH_API_KEY")
+    # Регион EU, как вы указали
+    os.environ["LANGSMITH_ENDPOINT"] = "https://eu.api.smith.langchain.com"
+    # Идентификатор и окружение агента
+    os.environ["LANGSMITH_AGENT_ID"] = "ai-chat"
+    os.environ["LANGSMITH_AGENT_ENVIRONMENT"] = "local"
+
+    print("Переменные окружения для LangSmith установлены")
+    from langsmith import Client
+
+    client = Client()
+    try:
+        projects = list(client.list_projects())
+        print(f"✅ Подключение успешно! Доступно проектов: {len(projects)}")
+    except Exception as e:
+        print(f"❌ Ошибка подключения: {e}")
+
+logging_graph()
