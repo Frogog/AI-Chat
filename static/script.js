@@ -99,9 +99,12 @@ const confirmCreateInboxCandidate = document.getElementById("confirmCreateInboxC
 
 const linkInboxCandidateModal = document.getElementById("linkInboxCandidateModal");
 
-const linkInboxVacancy = document.getElementById("linkInboxVacancy");
+const linkInboxCandidateSearch = document.getElementById("linkInboxCandidateSearch");
 
 const linkInboxCandidateSelect = document.getElementById("linkInboxCandidateSelect");
+
+// Все кандидаты для окна привязки входящего обращения
+let linkInboxCandidates = [];
 
 const closeLinkInboxCandidate = document.getElementById("closeLinkInboxCandidate");
 
@@ -846,94 +849,27 @@ cancelCreateInboxCandidate.addEventListener(
 async function openLinkInboxCandidateModal() {
     linkInboxCandidateModal.classList.remove("hidden");
 
-    linkInboxVacancy.innerHTML = `
-        <option value="">Загрузка вакансий...</option>
-    `;
-
-    linkInboxCandidateSelect.innerHTML = `
-        <option value="">Сначала выберите вакансию</option>
-    `;
-
-    linkInboxCandidateSelect.disabled = true;
-    confirmLinkInboxCandidate.disabled = true;
-
-    try {
-        const response = await fetch("/api/vacancies");
-
-        if (!response.ok) {
-            throw new Error("Не удалось загрузить вакансии");
-        }
-
-        const data = await response.json();
-        const vacancies = Array.isArray(data) ? data : data.vacancies || [];
-
-        linkInboxVacancy.innerHTML = `
-            <option value="">Выберите вакансию</option>
-            ${vacancies.map(vacancy => `
-                <option value="${vacancy.id}">
-                    ${escapeInboxHTML(vacancy.title)}
-                </option>
-            `).join("")}
-        `;
-
-    } catch (error) {
-        console.error("Ошибка загрузки вакансий:", error);
-
-        linkInboxVacancy.innerHTML = `
-            <option value="">Ошибка загрузки вакансий</option>
-        `;
-    }
-}
-
-function closeLinkInboxCandidateModal() {
-    linkInboxCandidateModal.classList.add("hidden");
-}
-
-async function loadCandidatesForInboxLink(vacancyId) {
-    linkInboxCandidateSelect.disabled = true;
-    confirmLinkInboxCandidate.disabled = true;
+    linkInboxCandidateSearch.value = "";
+    linkInboxCandidates = [];
 
     linkInboxCandidateSelect.innerHTML = `
         <option value="">Загрузка кандидатов...</option>
     `;
 
-    if (!vacancyId) {
-        linkInboxCandidateSelect.innerHTML = `
-            <option value="">Сначала выберите вакансию</option>
-        `;
-        return;
-    }
+    linkInboxCandidateSelect.disabled = true;
+    confirmLinkInboxCandidate.disabled = true;
 
     try {
-        const response = await fetch(
-            `/api/vacancies/${encodeURIComponent(vacancyId)}/candidates`
-        );
+        const response = await fetch("/api/candidates/");
 
         if (!response.ok) {
             throw new Error("Не удалось загрузить кандидатов");
         }
 
         const data = await response.json();
-        const candidates = data.candidates || [];
+        linkInboxCandidates = Array.isArray(data) ? data : [];
 
-        if (candidates.length === 0) {
-            linkInboxCandidateSelect.innerHTML = `
-                <option value="">В этой вакансии пока нет кандидатов</option>
-            `;
-            return;
-        }
-
-        linkInboxCandidateSelect.innerHTML = `
-            <option value="">Выберите кандидата</option>
-
-            ${candidates.map(candidate => `
-                <option value="${candidate.id}">
-                    ${escapeInboxHTML(candidate.name)}
-                </option>
-            `).join("")}
-        `;
-
-        linkInboxCandidateSelect.disabled = false;
+        renderLinkInboxCandidates();
 
     } catch (error) {
         console.error("Ошибка загрузки кандидатов:", error);
@@ -942,6 +878,51 @@ async function loadCandidatesForInboxLink(vacancyId) {
             <option value="">Ошибка загрузки кандидатов</option>
         `;
     }
+}
+
+function renderLinkInboxCandidates() {
+    const query = linkInboxCandidateSearch.value
+        .trim()
+        .toLowerCase();
+
+    const filtered = linkInboxCandidates.filter(candidate =>
+        (candidate.name || "").toLowerCase().includes(query)
+    );
+
+    if (linkInboxCandidates.length === 0) {
+        linkInboxCandidateSelect.innerHTML = `
+            <option value="">Кандидатов пока нет</option>
+        `;
+        linkInboxCandidateSelect.disabled = true;
+        confirmLinkInboxCandidate.disabled = true;
+        return;
+    }
+
+    if (filtered.length === 0) {
+        linkInboxCandidateSelect.innerHTML = `
+            <option value="">Кандидаты не найдены</option>
+        `;
+        linkInboxCandidateSelect.disabled = true;
+        confirmLinkInboxCandidate.disabled = true;
+        return;
+    }
+
+    linkInboxCandidateSelect.innerHTML = `
+        <option value="">Выберите кандидата</option>
+
+        ${filtered.map(candidate => `
+            <option value="${candidate.id}">
+                ${escapeInboxHTML(candidate.name)}
+            </option>
+        `).join("")}
+    `;
+
+    linkInboxCandidateSelect.disabled = false;
+    confirmLinkInboxCandidate.disabled = true;
+}
+
+function closeLinkInboxCandidateModal() {
+    linkInboxCandidateModal.classList.add("hidden");
 }
 
 async function linkInboxToCandidate() {
@@ -1025,9 +1006,7 @@ confirmLinkInboxCandidate.addEventListener(
     linkInboxToCandidate
 );
 
-linkInboxVacancy.addEventListener("change", () => {
-    loadCandidatesForInboxLink(linkInboxVacancy.value);
-});
+linkInboxCandidateSearch.addEventListener("input", renderLinkInboxCandidates);
 
 linkInboxCandidateSelect.addEventListener("change", () => {
     confirmLinkInboxCandidate.disabled =

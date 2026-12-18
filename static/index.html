@@ -342,20 +342,23 @@
 
         <div class="modal-body">
 
-            <label for="linkInboxVacancy">
-                Вакансия
+            <label for="linkInboxCandidateSearch">
+                Поиск кандидата
             </label>
 
-            <select id="linkInboxVacancy">
-                <option value="">Выберите вакансию</option>
-            </select>
+            <input
+                    type="text"
+                    id="linkInboxCandidateSearch"
+                    placeholder="Введите имя кандидата..."
+                    autocomplete="off"
+            >
 
             <label for="linkInboxCandidateSelect">
                 Кандидат
             </label>
 
             <select id="linkInboxCandidateSelect" disabled>
-                <option value="">Сначала выберите вакансию</option>
+                <option value="">Загрузка кандидатов...</option>
             </select>
 
         </div>
