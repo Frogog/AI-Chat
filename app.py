@@ -1195,6 +1195,11 @@ async def update_candidate_status(
 # 12. ГЕНЕРАЦИЯ ОТВЕТА КАНДИДАТУ
 # ============================================================
 
+# Реестр активных генераций: candidate_id -> True.
+# Нужен, чтобы клиент мог восстановить анимацию генерации
+# после возвращения в диалог кандидата.
+active_generations: set[int] = set()
+
 
 async def build_candidate_reply_context(candidate_id: int):
     """Формирует контекст переписки кандидата для Qwen."""
@@ -1312,14 +1317,29 @@ async def generate_candidate_reply(
         raise HTTPException(status_code=400, detail=error)
 
     logger.info(context)
+    active_generations.add(candidate_id)
     try:
 
-        result = generate_reviewed_reply_locked(context)
+        result = await asyncio.to_thread(
+            generate_reviewed_reply_locked,
+            context,
+        )
 
         await CandidateReplyDraftRepository.save(
             candidate_id=candidate_id,
             hr_user_id=user.id,
             content=result["reply"],
+        )
+
+        # Уведомляем HR, если он в другом окне/вкладке,
+        # чтобы черновик появился без перезагрузки.
+        await ws_manager.send_to_hr(
+            user.id,
+            {
+                "type": "new_reply_draft",
+                "candidate_id": candidate_id,
+                "reply": result["reply"],
+            },
         )
 
         return {
@@ -1334,6 +1354,9 @@ async def generate_candidate_reply(
             status_code=500,
             detail="Не удалось сгенерировать ответ Qwen",
         )
+
+    finally:
+        active_generations.discard(candidate_id)
 
 
 async def generate_candidate_reply_auto(candidate_id: int):
@@ -1365,6 +1388,7 @@ async def generate_candidate_reply_auto(candidate_id: int):
         },
     )
 
+    active_generations.add(candidate_id)
     try:
         result = await asyncio.to_thread(
             generate_reviewed_reply_locked,
@@ -1413,7 +1437,36 @@ async def generate_candidate_reply_auto(candidate_id: int):
             },
         )
 
+    finally:
+        active_generations.discard(candidate_id)
+
 dispatcher.generate_reply_callback = generate_candidate_reply_auto
+
+@app.get("/api/candidates/{candidate_id}/generation-status")
+async def get_candidate_generation_status(
+    candidate_id: int,
+    user: CurrentUser = Depends(get_current_user),
+):
+    """Возвращает, идёт ли сейчас генерация ответа для кандидата."""
+
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    if candidate.hr_user_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Нет доступа к этому кандидату",
+        )
+
+    return {
+        "generating": candidate_id in active_generations,
+    }
+
 
 @app.get("/api/candidates/{candidate_id}/reply-draft")
 async def get_candidate_reply_draft(

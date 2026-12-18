@@ -1256,8 +1256,6 @@ async function openCandidate(candidate) {
 
     messagesLoadedForCandidateId = null;
     state.messages = [];
-    // Отменяем возможность применить результат старой генерации.
-    generationRequestId++;
 
     // Очищаем старый черновик
     messageInput.value = "";
@@ -1295,6 +1293,40 @@ async function openCandidate(candidate) {
     renderCandidates(state.candidates);
 
     await loadCandidateReplyDraft(candidate.id);
+
+    // Восстанавливаем анимацию, если генерация всё ещё идёт.
+    await restoreGenerationState(candidate.id);
+}
+
+async function restoreGenerationState(candidateId) {
+    try {
+        const response = await apiFetch(
+            `/api/candidates/${encodeURIComponent(candidateId)}/generation-status`
+        );
+
+        if (!response.ok) {
+            return;
+        }
+
+        const data = await response.json();
+
+        // Проверяем, что всё ещё открыт тот же кандидат.
+        if (
+            !state.selectedCandidate ||
+            String(state.selectedCandidate.id) !== String(candidateId)
+        ) {
+            return;
+        }
+
+        if (data && data.generating) {
+            setGenerating(true);
+        }
+    } catch (error) {
+        console.error(
+            "[Qwen] Ошибка проверки статуса генерации:",
+            error
+        );
+    }
 }
 
 
@@ -1320,8 +1352,12 @@ async function loadCandidateReplyDraft(candidateId) {
             return;
         }
 
-        if (data && data.content) {
-            messageInput.value = data.content;
+        // Роутер черновика отдаёт объект черновика напрямую,
+        // а дублирующий эндпоинт в app.py — в обёртке { draft }.
+        const draftContent = data?.draft?.content ?? data?.content;
+
+        if (draftContent) {
+            messageInput.value = draftContent;
             console.log("[Qwen] Черновик загружен.");
         }
 
