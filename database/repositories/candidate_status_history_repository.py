@@ -21,20 +21,42 @@ class CandidateStatusHistoryRepository:
             return await session.get(CandidateStatusHistory, status_id)
 
     @staticmethod
-    async def get_by_candidate(candidate_id: int) -> list[CandidateStatusHistory]:
+    async def get_by_candidate(
+        candidate_id: int,
+        vacancy_id: int | None = None,
+    ) -> list[CandidateStatusHistory]:
         async with async_session() as session:
+            query = select(CandidateStatusHistory).where(
+                CandidateStatusHistory.candidate_id == candidate_id
+            )
+
+            if vacancy_id is not None:
+                query = query.where(
+                    CandidateStatusHistory.vacancy_id == vacancy_id
+                )
+
             result = await session.execute(
-                select(CandidateStatusHistory).where(CandidateStatusHistory.candidate_id == candidate_id).order_by(CandidateStatusHistory.time.desc())
+                query.order_by(CandidateStatusHistory.time.desc())
             )
             return list(result.scalars().all())
 
     @staticmethod
-    async def get_candidate_last_status(candidate_id: int,) -> CandidateStatusHistory | None:
+    async def get_candidate_last_status(
+        candidate_id: int,
+        vacancy_id: int | None = None,
+    ) -> CandidateStatusHistory | None:
         async with async_session() as session:
+            query = select(CandidateStatusHistory).where(
+                CandidateStatusHistory.candidate_id == candidate_id
+            )
+
+            if vacancy_id is not None:
+                query = query.where(
+                    CandidateStatusHistory.vacancy_id == vacancy_id
+                )
+
             result = await session.execute(
-                select(CandidateStatusHistory)
-                .where(CandidateStatusHistory.candidate_id == candidate_id)
-                .order_by(
+                query.order_by(
                     CandidateStatusHistory.time.desc(),
                     CandidateStatusHistory.id.desc(),  # тайбрейкер
                 )
@@ -46,6 +68,7 @@ class CandidateStatusHistoryRepository:
     @staticmethod
     async def add(
         candidate_id: int,
+        vacancy_id: int,
         status_id: int,
         time,
     ) -> CandidateStatusHistory:
@@ -55,6 +78,7 @@ class CandidateStatusHistoryRepository:
 
             status_history = CandidateStatusHistory(
                 candidate_id=candidate_id,
+                vacancy_id=vacancy_id,
                 status_id=status_id,
                 time=time,
             )

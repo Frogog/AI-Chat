@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from api.schemas.vacancy import VacancyResponse, VacancyCreate, VacancyCandidateCreate
 from database.repositories import VacancyRepository, CandidateStatusHistoryRepository,VacancyCandidateRepository
-from database.repositories import CandidateRepository
+from database.repositories import CandidateRepository, CandidateStatusRepository
 from api.schemas.candidate import (
     CandidateCreate,
     CandidateUpdate,
@@ -40,11 +40,48 @@ async def get_vacancies(candidate_id: int):
 
 @router.post("/{candidate_id}/vacancies/")
 async def create_vacancycandidate(candidate_id: int, body: VacancyCandidateCreate):
-    return await VacancyCandidateRepository.add(
+    candidate = await CandidateRepository.get_by_id(candidate_id)
+
+    if candidate is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Кандидат не найден",
+        )
+
+    vacancy = await VacancyRepository.get_by_id(body.vacancy_id)
+
+    if vacancy is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Вакансия не найдена",
+        )
+
+    # Если статус не передан, используем статус "not_viewed".
+    status_id = body.status_id if body.status_id is not None else 1
+
+    status = await CandidateStatusRepository.get_by_id(status_id)
+
+    if status is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Статус кандидата не найден",
+        )
+
+    relation = await VacancyCandidateRepository.add(
         vacancy_id=body.vacancy_id,
         candidate_id=candidate_id,
+        status_id=status.id,
         applied_at=datetime.now(timezone.utc),
     )
+
+    await CandidateStatusHistoryRepository.add(
+        candidate_id=candidate_id,
+        vacancy_id=body.vacancy_id,
+        status_id=status.id,
+        time=datetime.now(timezone.utc),
+    )
+
+    return relation
 
 
 
@@ -59,21 +96,61 @@ async def create_candidate(body: CandidateCreate):
 
 @router.patch("/{candidate_id}", response_model=CandidateResponse)
 async def update_candidate(candidate_id: int, body: CandidateUpdate):
-    candidate = await CandidateRepository.update(
-        candidate_id,
-        body.model_dump(exclude_unset=True),
-    )
+    data = body.model_dump(exclude_unset=True)
+
+    vacancy_id = data.pop("vacancy_id", None)
+    status_id = data.pop("status_id", None)
+
+    candidate = await CandidateRepository.get_by_id(candidate_id)
 
     if candidate is None:
         raise HTTPException(
             status_code=404,
             detail="Кандидат не найден",
         )
-    if body.status_id is not None:
-        statuses = await CandidateStatusHistoryRepository.add(
+
+    if data:
+        candidate = await CandidateRepository.update(candidate_id, data)
+
+        if candidate is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Кандидат не найден",
+            )
+
+    if status_id is not None:
+        if vacancy_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Для смены статуса необходимо указать vacancy_id",
+            )
+
+        status = await CandidateStatusRepository.get_by_id(status_id)
+
+        if status is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Статус кандидата не найден",
+            )
+
+        relation = await VacancyCandidateRepository.update_status(
             candidate_id=candidate_id,
-            status_id=body.status_id,
-            time=datetime.now(timezone.utc))
+            vacancy_id=vacancy_id,
+            status_id=status.id,
+        )
+
+        if relation is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Кандидат не назначен на эту вакансию",
+            )
+
+        await CandidateStatusHistoryRepository.add(
+            candidate_id=candidate_id,
+            vacancy_id=vacancy_id,
+            status_id=status.id,
+            time=datetime.now(timezone.utc),
+        )
 
     return candidate
 

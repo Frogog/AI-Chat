@@ -31,6 +31,14 @@ class CandidateStatusHistory(Base):
         nullable=False,
     )
 
+    vacancy_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey(
+            "vacancies.id",
+        ),
+        nullable=False,
+    )
+
     status_id: Mapped[int] = mapped_column(
         BigInteger,
         ForeignKey(

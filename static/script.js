@@ -1404,9 +1404,15 @@ async function updateCandidateStatus() {
     const candidate = state.selectedCandidate;
     const previousStatus = String(candidate.status_id);
     const newStatus = chatCandidateStatus.value;
+    const vacancyId = candidate.vacancy_id ?? state.selectedVacancy?.id;
 
     if (newStatus === previousStatus) {
         updateChatStatusStyle();
+        return;
+    }
+
+    if (!vacancyId) {
+        alert("Не удалось определить вакансию для смены статуса.");
         return;
     }
 
@@ -1421,7 +1427,8 @@ async function updateCandidateStatus() {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    status_id: Number(newStatus)
+                    status_id: Number(newStatus),
+                    vacancy_id: Number(vacancyId)
                 })
             }
         );
@@ -2338,12 +2345,15 @@ async function renderCandidateInfo(candidate) {
               .join("")
         : `<div class="candidate-info-empty">Соцсети не привязаны</div>`;
 
-    // История статусов
+    // История статусов (в контексте текущей вакансии)
     let statusHistory = []
     try {
-        const response = await fetch(
-            `/api/candidate-statuses/history/${encodeURIComponent(candidate.id)}`
-        );
+        const vacancyId = candidate.vacancy_id ?? state.selectedVacancy?.id;
+        const historyUrl = vacancyId
+            ? `/api/candidate-statuses/history/${encodeURIComponent(candidate.id)}?vacancy_id=${encodeURIComponent(vacancyId)}`
+            : `/api/candidate-statuses/history/${encodeURIComponent(candidate.id)}`;
+
+        const response = await fetch(historyUrl);
 
         if (response.ok) {
             const data = await response.json();

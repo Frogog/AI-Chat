@@ -72,11 +72,11 @@ async def get_vacancy_candidates_hr(vacancy_id: int,
 
     for candidate in candidates:
         unread_count = await MessageRepository.count_unread_by_candidate(
-            candidate.id
+            candidate["id"]
         )
 
         candidates_with_unread.append({
-            **candidate.__dict__,
+            **candidate,
             "unread_count": unread_count,
         })
 
