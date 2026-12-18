@@ -226,6 +226,40 @@
     </footer>
 
 </div>
+<!-- Окно добавления нового отклика-->
+<div id="addCandidateApplicationModal" class="modal-overlay hidden">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h2>Новый отклик</h2>
+            <button
+                type="button"
+                class="modal-close"
+                id="closeAddCandidateApplication"
+            >×</button>
+        </div>
+
+        <div class="modal-body">
+            <label for="candidateApplicationVacancy">Вакансия</label>
+            <select id="candidateApplicationVacancy">
+                <option value="">Загрузка вакансий...</option>
+            </select>
+        </div>
+
+        <div class="modal-footer">
+            <button
+                type="button"
+                class="secondary-button"
+                id="cancelAddCandidateApplication"
+            >Отмена</button>
+            <button
+                type="button"
+                class="primary-button"
+                id="confirmAddCandidateApplication"
+            >Добавить</button>
+        </div>
+    </div>
+</div>
+
 <!-- ОКНО СОЗДАНИЯ КАНДИДАТА ИЗ ВХОДЯЩИХ -->
 <div id="createInboxCandidateModal" class="modal-overlay hidden">
 
