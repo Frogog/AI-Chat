@@ -1260,6 +1260,9 @@ async function openCandidate(candidate) {
     chatCandidateStatus.value = String(candidate.status_id);
     updateChatStatusStyle();
 
+    // Для HR-директора показываем, какой HR-специалист
+    // работает с кандидатом.
+    await renderCandidateRecruiter(candidate);
 
         // ← НОВОЕ: рисуем панель кандидата слева
     renderCandidateInfo(candidate);
@@ -1279,10 +1282,82 @@ async function openCandidate(candidate) {
     candidate.unread_count = 0;
     renderCandidates(state.candidates);
 
-    await loadCandidateReplyDraft(candidate.id);
+    // Черновик и статус генерации доступны только рекрутеру,
+    // закреплённому за кандидатом.
+    const isCandidateOwner =
+        candidate.hr_user_id != null &&
+        currentUser != null &&
+        Number(candidate.hr_user_id) === Number(currentUser.id);
 
-    // Восстанавливаем анимацию, если генерация всё ещё идёт.
-    await restoreGenerationState(candidate.id);
+    if (isCandidateOwner) {
+        await loadCandidateReplyDraft(candidate.id);
+
+        // Восстанавливаем анимацию, если генерация всё ещё идёт.
+        await restoreGenerationState(candidate.id);
+    }
+}
+
+// Кэш пользователей для отображения имени HR-специалиста.
+let usersCache = null;
+
+async function getUsersCache() {
+    if (usersCache !== null) {
+        return usersCache;
+    }
+
+    try {
+        const response = await fetch("/api/users/");
+
+        if (!response.ok) {
+            return [];
+        }
+
+        const data = await response.json();
+        usersCache = Array.isArray(data) ? data : [];
+
+        return usersCache;
+    } catch (error) {
+        console.error("[Users] Ошибка загрузки пользователей:", error);
+        return [];
+    }
+}
+
+async function renderCandidateRecruiter(candidate) {
+    const recruiterElement =
+        document.getElementById("chatCandidateRecruiter");
+
+    if (!recruiterElement) {
+        return;
+    }
+
+    // Надпись показываем только HR-директору.
+    if (
+        !currentUser ||
+        Number(currentUser.role_id) !== HR_DIRECTOR_ROLE_ID
+    ) {
+        recruiterElement.textContent = "";
+        recruiterElement.classList.add("hidden");
+        return;
+    }
+
+    recruiterElement.classList.remove("hidden");
+
+    if (candidate.hr_user_id == null) {
+        recruiterElement.textContent = "HR-специалист: не назначен";
+        return;
+    }
+
+    const users = await getUsersCache();
+
+    const recruiter = users.find(
+        user => Number(user.id) === Number(candidate.hr_user_id)
+    );
+
+    const recruiterName = recruiter
+        ? recruiter.username
+        : `ID ${candidate.hr_user_id}`;
+
+    recruiterElement.textContent = `HR-специалист: ${recruiterName}`;
 }
 
 async function restoreGenerationState(candidateId) {
@@ -1802,13 +1877,35 @@ backToVacancies.addEventListener("click", () => {
 });
 
 backToCandidates.addEventListener("click", async () => {
+    // HR-директору кнопка «Назад» возвращает к списку вакансий,
+    // рекрутеру — к списку кандидатов выбранной вакансии.
+    const isHrDirector =
+        currentUser != null &&
+        Number(currentUser.role_id) === HR_DIRECTOR_ROLE_ID;
+
+    const backScreen = isHrDirector ? vacanciesScreen : candidatesScreen;
+
     if (!state.selectedCandidate) {
-        showScreen(candidatesScreen);
+        showScreen(backScreen);
         return;
     }
 
     const candidateId = state.selectedCandidate.id;
     const content = messageInput.value.trim();
+
+    // Черновик может сохранять только рекрутер, закреплённый
+    // за кандидатом. HR-директор (и другие пользователи без
+    // закрепления) просто возвращается назад без сохранения.
+    const isCandidateOwner =
+        state.selectedCandidate.hr_user_id != null &&
+        currentUser != null &&
+        Number(state.selectedCandidate.hr_user_id) === Number(currentUser.id);
+
+    if (!isCandidateOwner) {
+        messagesLoadedForCandidateId = null;
+        showScreen(backScreen);
+        return;
+    }
 
     try {
         const response = await apiFetch(
@@ -1834,7 +1931,7 @@ backToCandidates.addEventListener("click", async () => {
         }
 
         messagesLoadedForCandidateId = null;
-        showScreen(candidatesScreen);
+        showScreen(backScreen);
 
     } catch (error) {
         console.error("[Draft] Ошибка сохранения:", error);
@@ -1986,8 +2083,62 @@ async function initApp() {
     if (Number(currentUser.role_id == HR_DIRECTOR_ROLE_ID)) {
         renderChangeHrButton();
     }
+
+    // Открываем чат кандидата, если в URL передан ?candidate=<id>.
+    await openCandidateFromUrl();
+
     console.log("[AI0Chat] Приложение запущено.");
 
+}
+
+async function openCandidateFromUrl() {
+    const params = new URLSearchParams(window.location.search);
+    const candidateId = Number(params.get("candidate"));
+
+    if (!candidateId) {
+        return;
+    }
+
+    try {
+        const [candidateResponse, vacanciesResponse] = await Promise.all([
+            apiFetch(`/api/candidates/${encodeURIComponent(candidateId)}`),
+            apiFetch(
+                `/api/candidates/${encodeURIComponent(candidateId)}/vacancies/`
+            ),
+        ]);
+
+        if (!candidateResponse.ok) {
+            throw new Error(
+                `Не удалось загрузить кандидата: ${candidateResponse.status}`
+            );
+        }
+
+        const candidateData = await candidateResponse.json();
+
+        let vacancies = [];
+        if (vacanciesResponse.ok) {
+            const vacanciesData = await vacanciesResponse.json();
+            vacancies = Array.isArray(vacanciesData)
+                ? vacanciesData
+                : vacanciesData.vacancies || [];
+        }
+
+        // Статус кандидата хранится в связи с вакансией,
+        // поэтому берём его из первой привязки.
+        const relation = vacancies[0] || null;
+
+        const candidate = {
+            ...candidateData,
+            status_id: relation ? relation.status_id : "",
+            vacancy_id: relation ? relation.vacancy_id : null,
+            unread_count: 0,
+        };
+
+        await openCandidate(candidate);
+
+    } catch (error) {
+        console.error("[URL] Ошибка открытия кандидата:", error);
+    }
 }
 
 function setDefaultMessageChannel() {

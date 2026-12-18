@@ -6,8 +6,7 @@ from sqlalchemy import select
 
 from api.routes.currentUser import get_current_user
 from database.connection import async_session
-from database.models  import Candidate, Vacancy, User
-from database.models import VacancyCandidate
+from database.models import Candidate, Vacancy, User, VacancyCandidate, Message
 from database.repositories import CandidateRepository, UserRepository
 
 router = APIRouter(
@@ -31,37 +30,40 @@ async def require_hr_director(current_user: User = Depends(get_current_user)) ->
 
 
 @router.get("/pending-candidates")
-# async def pending_candidates(current_user=Depends(require_hr_director)):
 async def pending_candidates(current_user=Depends(require_hr_director)):
     """
     Возвращает кандидатов, на сообщения которых рекрутер
     не отвечал более 5 дней.
 
-    Логика запроса (пример на SQL):
-    - у кандидата есть назначенный recruiter_id
-    - последнее сообщение в переписке — от кандидата (sender='candidate')
-    - с этого сообщения прошло больше 5 дней
-    - на него до сих пор нет ответа HR
+    Логика запроса:
+    - у кандидата есть назначенный рекрутер (candidates.hr_user_id);
+    - последнее сообщение в переписке отправлено кандидатом
+      (sender='candidate'), а не рекрутером;
+    - с последнего сообщения прошло больше 5 дней.
+
+    Кандидат может быть привязан к нескольким вакансиям, поэтому
+    строки дедуплицируются по candidate_id (остаётся первая вакансия).
     """
-    # rows = await db.fetch_all("""
-    #     SELECT
-    #         c.id            AS candidate_id,
-    #         c.name          AS candidate_name,
-    #         v.title         AS vacancy_title,
-    #         r.id            AS recruiter_id,
-    #         r.username      AS recruiter_name,
-    #         c.last_message_at
-    #     FROM candidates c
-    #     JOIN vacancies v ON v.id = c.vacancy_id
-    #     JOIN users     r ON r.id = c.recruiter_id
-    #     WHERE c.last_message_at IS NOT NULL
-    #       AND c.last_message_at < NOW() - INTERVAL '5 days'
-    #       AND c.last_message_sender = 'candidate'
-    #     ORDER BY c.last_message_at ASC
-    # """)
-
-
     cutoff = datetime.now(timezone.utc) - timedelta(days=5)
+
+    # Фактическое последнее сообщение переписки:
+    # отправитель и время берутся из таблицы messages,
+    # а не из поля-кэша candidates.last_message_at.
+    last_message_sender = (
+        select(Message.sender)
+        .where(Message.candidate_id == Candidate.id)
+        .order_by(Message.sent_at.desc(), Message.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
+
+    last_message_time = (
+        select(Message.sent_at)
+        .where(Message.candidate_id == Candidate.id)
+        .order_by(Message.sent_at.desc(), Message.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
 
     stmt = (
         select(
@@ -70,29 +72,39 @@ async def pending_candidates(current_user=Depends(require_hr_director)):
             Vacancy.title.label("vacancy_title"),
             User.id.label("recruiter_id"),
             User.username.label("recruiter_name"),
-            Candidate.last_message_at,
+            last_message_time.label("last_message_at"),
         )
         .join(VacancyCandidate, Candidate.id == VacancyCandidate.candidate_id)
         .join(Vacancy, Vacancy.id == VacancyCandidate.vacancy_id)
         .join(User, User.id == Candidate.hr_user_id)
         .where(
-            Candidate.last_message_at.isnot(None),
-            Candidate.last_message_at < cutoff,
+            last_message_time.isnot(None),
+            last_message_time < cutoff,
+            last_message_sender == "candidate",
         )
-        .order_by(Candidate.last_message_at.asc())
+        .order_by(last_message_time.asc(), VacancyCandidate.id.asc())
     )
-
 
     async with async_session() as session:
         result = await session.execute(stmt)
         rows = result.mappings().all()
 
-    # return [dict(row) for row in rows]
+    # Дедупликация по кандидату: при нескольких вакансиях
+    # оставляем одну карточку (первую по порядку).
+    seen_candidate_ids = set()
+    items = []
 
-    items = [
-        {
+    for row in rows:
+        candidate_id = row["candidate_id"]
+
+        if candidate_id in seen_candidate_ids:
+            continue
+
+        seen_candidate_ids.add(candidate_id)
+
+        items.append({
             "candidate": {
-                "id": row["candidate_id"],
+                "id": candidate_id,
                 "name": row["candidate_name"],
                 "last_message_at": row["last_message_at"],
             },
@@ -102,11 +114,8 @@ async def pending_candidates(current_user=Depends(require_hr_director)):
                 "name": row["recruiter_name"],
             },
             "last_activity_at": row["last_message_at"],
-            # history_url можно не возвращать — фронт сам соберёт
-            "history_url": f"/?candidate={row['candidate_id']}",
-        }
-        for row in rows
-    ]
+            "history_url": f"/?candidate={candidate_id}",
+        })
 
     return {"items": items}
 
@@ -151,10 +160,9 @@ async def reassign_candidate(
     if new_recruiter is None:
         raise HTTPException(400, "Новый рекрутер не найден")
 
-    old_recruiter_id = candidate.hr_user_id
-    candidate.hr_user_id = payload.new_recruiter_id
-
-    await CandidateRepository.update(candidate.id, {"hr_user_id": payload.new_recruiter_id})
-
+    await CandidateRepository.update(
+        candidate.id,
+        {"hr_user_id": payload.new_recruiter_id},
+    )
 
     return {"ok": True}

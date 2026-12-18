@@ -380,6 +380,17 @@ button {
     font-size: 12px;
 }
 
+.chat-candidate-recruiter {
+    margin-top: 6px;
+    color: #9292a5;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.chat-candidate-recruiter.hidden {
+    display: none;
+}
+
 .messages-list {
     min-height: 390px;
     max-height: 540px;
