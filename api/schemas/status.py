@@ -1,4 +1,5 @@
 from pydantic import BaseModel, ConfigDict
+from datetime import datetime
 
 
 class StatusResponse(BaseModel):
@@ -6,3 +7,10 @@ class StatusResponse(BaseModel):
 
     id: int
     name: str
+
+class CandidateStatusHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    candidate_id: int
+    status_id: int
+    time: datetime
