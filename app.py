@@ -51,6 +51,18 @@ from database.models import (Candidate,
                              Message,
                             CandidateChannel
                              )
+from typing import TypedDict
+from langgraph.graph import StateGraph, START, END
+from langgraph.types import RetryPolicy
+from typing import Annotated, TypedDict
+from operator import add
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.types import interrupt, Command
+from llama_cpp import Llama
+from pathlib import Path
+import json
+from typing import Annotated, TypedDict
+from operator import add
 
 load_dotenv()
 
@@ -207,6 +219,7 @@ LLM = load_model()
 
 LLM_LOCK = threading.Lock()
 
+
 def call_qwen(messages, temperature=0.3, max_tokens=700):
     """Выполняет один запрос к локальной Qwen."""
 
@@ -354,64 +367,64 @@ def improve_candidate_reply(context, reply, issues):
     )
 
 
-def generate_reviewed_reply(context):
-    """Генерирует ответ и выполняет до трёх циклов проверки."""
+# def generate_reviewed_reply(context):
+#     """Генерирует ответ и выполняет до трёх циклов проверки."""
+#
+#     reply = call_qwen(
+#         [
+#             {
+#                 "role": "system",
+#                 "content": HR_SYSTEM_PROMPT,
+#             },
+#             {
+#                 "role": "user",
+#                 "content": context,
+#             },
+#         ],
+#         temperature=0.4,
+#         max_tokens=400,
+#     )
+#
+#     best_reply = reply
+#     best_score = -1
+#     approved = False
+#
+#     for iteration in range(MAX_REVIEW_ITERATIONS):
+#         review = review_candidate_reply(context, reply)
+#
+#         if review["score"] > best_score:
+#             best_score = review["score"]
+#             best_reply = reply
+#
+#         if review["approved"]:
+#             return {
+#                 "reply": reply,
+#                 "approved": True,
+#                 "iterations": iteration + 1,
+#             }
+#
+#         # После последней проверки больше не исправляем:
+#         # возвращаем лучший из полученных вариантов.
+#         if iteration == MAX_REVIEW_ITERATIONS - 1:
+#             break
+#
+#         reply = improve_candidate_reply(
+#             context,
+#             reply,
+#             review["issues"],
+#         )
+#
+#     return {
+#         "reply": best_reply,
+#         "approved": approved,
+#         "iterations": MAX_REVIEW_ITERATIONS,
+#     }
 
-    reply = call_qwen(
-        [
-            {
-                "role": "system",
-                "content": HR_SYSTEM_PROMPT,
-            },
-            {
-                "role": "user",
-                "content": context,
-            },
-        ],
-        temperature=0.4,
-        max_tokens=400,
-    )
-
-    best_reply = reply
-    best_score = -1
-    approved = False
-
-    for iteration in range(MAX_REVIEW_ITERATIONS):
-        review = review_candidate_reply(context, reply)
-
-        if review["score"] > best_score:
-            best_score = review["score"]
-            best_reply = reply
-
-        if review["approved"]:
-            return {
-                "reply": reply,
-                "approved": True,
-                "iterations": iteration + 1,
-            }
-
-        # После последней проверки больше не исправляем:
-        # возвращаем лучший из полученных вариантов.
-        if iteration == MAX_REVIEW_ITERATIONS - 1:
-            break
-
-        reply = improve_candidate_reply(
-            context,
-            reply,
-            review["issues"],
-        )
-
-    return {
-        "reply": best_reply,
-        "approved": approved,
-        "iterations": MAX_REVIEW_ITERATIONS,
-    }
-
-def generate_reviewed_reply_locked(context):
-    """Выполняет генерацию под общей блокировкой модели."""
-
-    with LLM_LOCK:
-        return generate_reviewed_reply(context)
+# def generate_reviewed_reply_locked(context):
+#     """Выполняет генерацию под общей блокировкой модели."""
+#
+#     with LLM_LOCK:
+#         return generate_reviewed_reply(context)
 
 
 # ============================================================
@@ -1588,20 +1601,6 @@ async def change_hr():
 
 # ГРАФФФФ
 
-from typing import TypedDict
-from langgraph.graph import StateGraph, START, END
-from langgraph.types import RetryPolicy
-from typing import Annotated, TypedDict
-from operator import add
-from langgraph.checkpoint.memory import MemorySaver
-from langgraph.types import interrupt, Command
-from llama_cpp import Llama
-from pathlib import Path
-import json
-from typing import Annotated, TypedDict
-from operator import add
-
-
 class ReviewState(TypedDict):
     context: str
     reply: str
@@ -1683,7 +1682,6 @@ def build_review_graph():
 
 REVIEW_GRAPH = build_review_graph()
 
-
 def generate_reviewed_reply(context: str) -> dict:
     initial_state: ReviewState = {
         "context": context,
@@ -1708,11 +1706,13 @@ def generate_reviewed_reply_locked(context: str) -> dict:
     with LLM_LOCK:
         return generate_reviewed_reply(context)
 
-import os
 
+
+# =============================
+# Логирование графа
+# =============================
 
 def logging_graph():
-
     os.environ["LANGSMITH_TRACING"] = "true"
     # Ваш API-ключ (замените на реальный)
     os.environ["LANGSMITH_API_KEY"] = os.getenv("LANGSMITH_API_KEY")
