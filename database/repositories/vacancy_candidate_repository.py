@@ -1,7 +1,9 @@
+from datetime import datetime
+
 from sqlalchemy import select
 
 from database.connection import async_session
-from database.models import VacancyCandidate
+from database.models import VacancyCandidate, Vacancy, Candidate
 
 
 class VacancyCandidateRepository:
@@ -27,14 +29,33 @@ class VacancyCandidateRepository:
             return list(result.scalars().all())
 
     @staticmethod
+    async def get_by_candidate_full(candidate_id: int):
+        async with async_session() as session:
+            result = await session.execute(
+                select(
+                    VacancyCandidate.applied_at,
+                    Vacancy.title,
+                    Vacancy.status_id,
+                    Candidate.name,
+                    Candidate.status_id
+                )
+                .join(Candidate, VacancyCandidate.candidate_id == Candidate.id)
+                .join(Vacancy, VacancyCandidate.vacancy_id == Vacancy.id)
+                .where(VacancyCandidate.candidate_id == candidate_id)
+            )
+            return list(result.mappings().all())
+
+    @staticmethod
     async def add(
         vacancy_id: int,
         candidate_id: int,
+            applied_at: datetime,
     ) -> VacancyCandidate:
         async with async_session() as session:
             relation = VacancyCandidate(
                 vacancy_id=vacancy_id,
                 candidate_id=candidate_id,
+                applied_at=applied_at
             )
 
             session.add(relation)

@@ -29,3 +29,6 @@ class VacancyUpdate(BaseModel):
     responsibilities: str | None = None
     requirements: str | None = None
     conditions: str | None = None
+
+class VacancyCandidatesResponse(BaseModel):
+    candidates: list[VacancyResponse]

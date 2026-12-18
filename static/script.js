@@ -688,7 +688,11 @@ function openInboxConversation(index) {
 async function openCreateInboxCandidateModal() {
     createInboxCandidateModal.classList.remove("hidden");
 
-    inboxCandidateName.value = "";
+    const cand_name = document
+  .querySelector('#inboxChat .inbox-chat-user h2')
+  ?.textContent
+  .trim();
+    inboxCandidateName.value = cand_name;
 
     inboxCandidateVacancy.innerHTML = `
         <option value="">Загрузка вакансий...</option>
@@ -2172,6 +2176,80 @@ async function renderCandidateInfo(candidate) {
     const statusClass =
         candidateStatusClasses[candidate.status_id] || "";
 
+
+   // Вакансии / отклики кандидата
+    let vacancies = [];
+
+    if (vacancies.length === 0) {
+        try {
+            const response = await fetch(
+                `/api/candidates/${encodeURIComponent(candidate.id)}/vacancies/`
+            );
+
+
+            if (response.ok) {
+                const data = await response.json();
+                console.log("Ваканчии")
+                console.log(data)
+
+                // Поддержка разных форматов ответа
+                if (Array.isArray(data)) {
+                    vacancies = data;
+                } else {
+                    vacancies =
+                        data.vacancies ||
+                        data.items ||
+                        data.results ||
+                        data.applications ||
+                        [];
+                }
+            }
+        } catch (error) {
+            console.warn(
+                "[CandidateInfo] Не удалось загрузить вакансии:",
+                error
+            );
+        }
+    }
+
+    const vacanciesHTML = vacancies.length
+        ? `
+            <table class="candidate-vacancies-table">
+                <thead>
+                    <tr>
+                        <th>Вакансия</th>
+                        <th>Дата отклика</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${vacancies
+                        .map(item => {
+                            const vacancyName =
+                                item.title ||
+                                "—";
+
+                            const appliedAt =
+                                item.applied_at ||
+                                null;
+
+                            return `
+                                <tr>
+                                    <td>${escapeHTML(String(vacancyName))}</td>
+                                    <td>${
+                                        appliedAt
+                                            ? escapeHTML(formatDate(appliedAt))
+                                            : "—"
+                                    }</td>
+                                </tr>
+                            `;
+                        })
+                        .join("")}
+                </tbody>
+            </table>
+          `
+        : `<div class="candidate-info-empty">Откликов нет</div>`;
+
+
     // Соцсети: сначала пробуем взять из самого объекта,
     // иначе — тянем с бэкенда.
     let socials = Array.isArray(candidate.socials)
@@ -2219,6 +2297,7 @@ async function renderCandidateInfo(candidate) {
               .join("")
         : `<div class="candidate-info-empty">Соцсети не привязаны</div>`;
 
+    // История статусов
     let statusHistory = []
     try {
         const response = await fetch(
@@ -2290,14 +2369,12 @@ async function renderCandidateInfo(candidate) {
             </div>
         </div>
 
-
         <div class="candidate-info-section">
-            <h3>Отклик</h3>
-            <div class="candidate-info-value">
-                ${escapeHTML(formatDate(candidate.applied_at))}
+            <h3>Отклики</h3>
+            <div class="candidate-vacancies">
+                ${vacanciesHTML}
             </div>
         </div>
-
 
         <div class="candidate-info-section">
             <h3>Соцсети</h3>

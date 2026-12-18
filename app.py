@@ -1093,6 +1093,7 @@ async def create_candidate_from_inbox(
     await VacancyCandidateRepository.add(
         vacancy_id=body.vacancy_id,
         candidate_id=candidate.id,
+        applied_at=datetime.now(timezone.utc),
     )
 
     # 8. Привязываем историю сообщений
@@ -1364,9 +1365,10 @@ async def build_candidate_reply_context(candidate_id: int):
     if not relations:
         return None, None, None, "Кандидат не назначен на вакансию"
 
-    vacancy = await VacancyRepository.get_by_id(
-        relations[0].vacancy_id
-    )
+    vacancies = []
+    for rel in relations:
+        vac = await VacancyRepository.get_by_id(rel.vacancy_id)
+        vacancies.append(vac)
 
     history = await MessageRepository.get_by_candidate(candidate_id)
 
@@ -1388,30 +1390,31 @@ async def build_candidate_reply_context(candidate_id: int):
 
     vacancy_context = ""
 
-    if vacancy:
-        vacancy_status = await VacancyStatusRepository.get_by_id(
-            vacancy.status_id
-        )
+    if len(vacancies) > 0:
+        for vacancy in vacancies:
+            vacancy_status = await VacancyStatusRepository.get_by_id(
+                vacancy.status_id
+            )
 
-        vacancy_status_name = (
-            vacancy_status.name if vacancy_status is not None else None
-        )
+            vacancy_status_name = (
+                vacancy_status.name if vacancy_status is not None else None
+            )
 
-        status_description = {
-            "Активна": "ОТКРЫТА",
-            "Закрыта": "ЗАКРЫТА",
-        }.get(vacancy_status_name, "НЕИЗВЕСТЕН")
+            status_description = {
+                "Активна": "ОТКРЫТА",
+                "Закрыта": "ЗАКРЫТА",
+            }.get(vacancy_status_name, "НЕИЗВЕСТЕН")
 
-        def format_items(items):
-            return items if items else "Не указано"
+            def format_items(items):
+                return items if items else "Не указано"
 
-        vacancy_context = (
-            f"\nНазвание вакансии: {vacancy.title or 'Не указано'}"
-            f"\nСтатус вакансии: {status_description}"
-            f"\n\nОбязанности:\n{format_items(vacancy.responsibilities)}"
-            f"\n\nТребования:\n{format_items(vacancy.requirements)}"
-            f"\n\nУсловия:\n{format_items(vacancy.conditions)}"
-        )
+            vacancy_context += (
+                f"\nНазвание вакансии: {vacancy.title or 'Не указано'}"
+                f"\nСтатус вакансии: {status_description}"
+                f"\n\nОбязанности:\n{format_items(vacancy.responsibilities)}"
+                f"\n\nТребования:\n{format_items(vacancy.requirements)}"
+                f"\n\nУсловия:\n{format_items(vacancy.conditions)}"
+            )
 
     context = (
         f"Имя кандидата: {candidate.name}"

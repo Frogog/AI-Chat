@@ -1,7 +1,8 @@
 from fastapi import APIRouter, HTTPException, status
 from datetime import datetime, timezone
 
-from database.repositories import VacancyRepository, CandidateStatusHistoryRepository
+from api.schemas.vacancy import VacancyResponse
+from database.repositories import VacancyRepository, CandidateStatusHistoryRepository,VacancyCandidateRepository
 from database.repositories import CandidateRepository
 from api.schemas.candidate import (
     CandidateCreate,
@@ -31,6 +32,11 @@ async def get_candidate(candidate_id: int):
         )
 
     return candidate
+
+@router.get("/{candidate_id}/vacancies/")
+async def get_vacancies(candidate_id: int):
+    vacancies = await VacancyCandidateRepository.get_by_candidate_full(candidate_id)
+    return vacancies
 
 
 @router.post(

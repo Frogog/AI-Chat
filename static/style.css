@@ -1678,18 +1678,6 @@ button {
     }
 }
 
-@media (max-width: 480px) {
-    .candidate-history-row {
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 6px;
-        padding: 10px 12px;
-    }
-
-    .candidate-history-status {
-        max-width: 100%;
-    }
-}
 
 .unread-count {
     display: inline-flex;
@@ -1713,4 +1701,33 @@ button {
 
     box-shadow: 0 2px 5px rgba(229, 57, 69, 0.25);
     vertical-align: middle;
+}
+
+.candidate-vacancies-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+}
+.candidate-vacancies-table th,
+.candidate-vacancies-table td {
+    padding: 6px 8px;
+    text-align: left;
+    border-bottom: 1px solid #eee;
+}
+.candidate-vacancies-table th {
+    font-weight: 600;
+    color: #666;
+}
+
+@media (max-width: 480px) {
+    .candidate-history-row {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 10px 12px;
+    }
+
+    .candidate-history-status {
+        max-width: 100%;
+    }
 }
