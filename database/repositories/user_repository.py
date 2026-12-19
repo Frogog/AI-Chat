@@ -28,3 +28,12 @@ class UserRepository:
             )
 
             return result.scalar_one_or_none()
+
+    @staticmethod
+    async def get_ids_by_role(role_id: int) -> list[int]:
+        async with async_session() as session:
+            result = await session.execute(
+                select(User.id).where(User.role_id == role_id)
+            )
+
+            return list(result.scalars().all())
