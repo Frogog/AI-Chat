@@ -27,7 +27,8 @@ async def get_candidate_for_hr(candidate_id: int, user: CurrentUser):
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может работать с черновиками любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к этому кандидату",
@@ -83,7 +84,7 @@ async def delete_candidate_reply_draft(
     )
 
     if draft is not None:
-        if draft.hr_user_id != user.id:
+        if user.role_id != 2 and draft.hr_user_id != user.id:
             raise HTTPException(
                 status_code=403,
                 detail="Нет доступа к этому черновику",

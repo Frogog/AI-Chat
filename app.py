@@ -1250,7 +1250,8 @@ async def generate_candidate_reply(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может генерировать ответы для любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к этому кандидату",
@@ -1416,7 +1417,8 @@ async def get_candidate_generation_status(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может видеть статус генерации любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к этому кандидату",
@@ -1440,7 +1442,8 @@ async def get_candidate_reply_draft(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может читать черновики любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к черновику этого кандидата",
@@ -1456,7 +1459,7 @@ async def get_candidate_reply_draft(
             "draft": None,
         }
 
-    if draft.hr_user_id != user.id:
+    if user.role_id != 2 and draft.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к этому черновику",
@@ -1486,7 +1489,8 @@ async def save_candidate_reply_draft(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может сохранять черновики любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к черновику этого кандидата",

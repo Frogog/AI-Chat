@@ -1282,14 +1282,18 @@ async function openCandidate(candidate) {
     candidate.unread_count = 0;
     renderCandidates(state.candidates);
 
-    // Черновик и статус генерации доступны только рекрутеру,
-    // закреплённому за кандидатом.
+    // Черновик и статус генерации доступны рекрутеру,
+    // закреплённому за кандидатом, а также HR-директору.
     const isCandidateOwner =
         candidate.hr_user_id != null &&
         currentUser != null &&
         Number(candidate.hr_user_id) === Number(currentUser.id);
 
-    if (isCandidateOwner) {
+    const isHrDirector =
+        currentUser != null &&
+        Number(currentUser.role_id) === HR_DIRECTOR_ROLE_ID;
+
+    if (isCandidateOwner || isHrDirector) {
         await loadCandidateReplyDraft(candidate.id);
 
         // Восстанавливаем анимацию, если генерация всё ещё идёт.
@@ -1893,15 +1897,15 @@ backToCandidates.addEventListener("click", async () => {
     const candidateId = state.selectedCandidate.id;
     const content = messageInput.value.trim();
 
-    // Черновик может сохранять только рекрутер, закреплённый
-    // за кандидатом. HR-директор (и другие пользователи без
-    // закрепления) просто возвращается назад без сохранения.
+    // Черновик может сохранять рекрутер, закреплённый за
+    // кандидатом, а также HR-директор. Остальные пользователи
+    // без закрепления просто возвращаются назад без сохранения.
     const isCandidateOwner =
         state.selectedCandidate.hr_user_id != null &&
         currentUser != null &&
         Number(state.selectedCandidate.hr_user_id) === Number(currentUser.id);
 
-    if (!isCandidateOwner) {
+    if (!isCandidateOwner && !isHrDirector) {
         messagesLoadedForCandidateId = null;
         showScreen(backScreen);
         return;
