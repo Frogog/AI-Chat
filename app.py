@@ -45,7 +45,8 @@ from database.repositories import (MessageRepository,
                                    VacancyCandidateRepository,
                                    VacancyStatusRepository,
                                    CandidateReplyDraftRepository,
-                                   CandidateStatusHistoryRepository
+                                   CandidateStatusHistoryRepository,
+                                   UserRepository
                                    )
 from database.models import (Candidate,
                              Message,
@@ -1250,7 +1251,8 @@ async def generate_candidate_reply(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может генерировать ответы для любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к этому кандидату",
@@ -1338,14 +1340,19 @@ async def generate_candidate_reply_auto(candidate_id: int):
     if hr_user_id is None:
         return
 
+    # Автогенерацию получают закреплённый рекрутер и все HR-директора.
+    director_ids = await UserRepository.get_ids_by_role(2)
+    recipient_ids = {hr_user_id, *director_ids}
+
     # Уведомляем HR о начале генерации.
-    await ws_manager.send_to_hr(
-        hr_user_id,
-        {
-            "type": "reply_generation_started",
-            "candidate_id": candidate_id,
-        },
-    )
+    for recipient_id in recipient_ids:
+        await ws_manager.send_to_hr(
+            recipient_id,
+            {
+                "type": "reply_generation_started",
+                "candidate_id": candidate_id,
+            },
+        )
 
     active_generations.add(candidate_id)
     try:
@@ -1373,14 +1380,15 @@ async def generate_candidate_reply_auto(candidate_id: int):
             content=result["reply"],
         )
 
-        await ws_manager.send_to_hr(
-            hr_user_id,
-            {
-                "type": "new_reply_draft",
-                "candidate_id": candidate_id,
-                "reply": result["reply"],
-            },
-        )
+        for recipient_id in recipient_ids:
+            await ws_manager.send_to_hr(
+                recipient_id,
+                {
+                    "type": "new_reply_draft",
+                    "candidate_id": candidate_id,
+                    "reply": result["reply"],
+                },
+            )
 
     except Exception:
         logger.exception(
@@ -1388,13 +1396,14 @@ async def generate_candidate_reply_auto(candidate_id: int):
             candidate_id,
         )
 
-        await ws_manager.send_to_hr(
-            hr_user_id,
-            {
-                "type": "reply_generation_failed",
-                "candidate_id": candidate_id,
-            },
-        )
+        for recipient_id in recipient_ids:
+            await ws_manager.send_to_hr(
+                recipient_id,
+                {
+                    "type": "reply_generation_failed",
+                    "candidate_id": candidate_id,
+                },
+            )
 
     finally:
         active_generations.discard(candidate_id)
@@ -1416,7 +1425,8 @@ async def get_candidate_generation_status(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может видеть статус генерации любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к этому кандидату",
@@ -1440,7 +1450,8 @@ async def get_candidate_reply_draft(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может читать черновики любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к черновику этого кандидата",
@@ -1456,7 +1467,7 @@ async def get_candidate_reply_draft(
             "draft": None,
         }
 
-    if draft.hr_user_id != user.id:
+    if user.role_id != 2 and draft.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к этому черновику",
@@ -1486,7 +1497,8 @@ async def save_candidate_reply_draft(
             detail="Кандидат не найден",
         )
 
-    if candidate.hr_user_id != user.id:
+    # HR-директор может сохранять черновики любого кандидата.
+    if user.role_id != 2 and candidate.hr_user_id != user.id:
         raise HTTPException(
             status_code=403,
             detail="Нет доступа к черновику этого кандидата",
